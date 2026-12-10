@@ -35,6 +35,8 @@ builder.Services.AddSingleton<IFieldProtector>(_ => new AesGcmFieldProtector(fie
 builder.Services.AddScoped<MemberMatcher>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ArrivalService>();
+builder.Services.AddScoped<ShareMarket>();
+builder.Services.AddScoped<MarketNotifier>();
 builder.Services.AddSingleton(config.GetSection("Stay").Get<StayOptions>() ?? new StayOptions());
 builder.Services.AddScoped<StaffUsers>();
 

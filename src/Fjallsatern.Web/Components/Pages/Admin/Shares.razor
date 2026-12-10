@@ -15,6 +15,7 @@
             <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
         }
     </MudSelect>
+    <MudSwitch @bind-Value="onlyMarket" Label="Endast till salu eller byte" Color="Color.Primary" />
     <MudSwitch @bind-Value="onlyAttention" Label="Endast utan huvudägare, pantsatta eller under utredning" Color="Color.Warning" />
 </MudStack>
 
@@ -39,6 +40,11 @@
             </CellTemplate>
         </TemplateColumn>
         <PropertyColumn Property="r => r.OwnerCount" Title="Ägare" />
+        <TemplateColumn Title="Marknad" SortBy="r => r.Market">
+            <CellTemplate>
+                @if (context.Item.Market.Length > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Item.Market</MudChip> }
+            </CellTemplate>
+        </TemplateColumn>
         <PropertyColumn Property="r => r.PurchasedOn" Title="Köpt" Format="yyyy-MM-dd" />
         <PropertyColumn Property="r => r.PriceText" Title="Pris" Sortable="false" />
         <TemplateColumn Title="" Sortable="false">
@@ -55,13 +61,14 @@
 @code {
     private sealed record Row(int Id, string SearchCode, int House, string WeeksText, int FirstWeek, decimal SharePercent,
                               int? MainOwnerId, string MainOwner, int OwnerCount, DateOnly? PurchasedOn, string? PriceText,
-                              bool Pledged, bool UnderInvestigation, bool NeedsReview, string SearchText);
+                              bool Pledged, bool UnderInvestigation, bool NeedsReview, string SearchText, string Market = "");
 
     private List<Row>? rows;
     private List<int> houses = [];
     private string? search;
     private int? house;
     private bool onlyAttention;
+    private bool onlyMarket;
 
     private IEnumerable<Row> Filtered
     {
@@ -69,6 +76,7 @@
         {
             IEnumerable<Row> q = rows ?? [];
             if (house is int h) q = q.Where(r => r.House == h);
+            if (onlyMarket) q = q.Where(r => r.Market.Length > 0);
             if (onlyAttention) q = q.Where(r => r.MainOwnerId is null || r.Pledged || r.UnderInvestigation || r.NeedsReview);
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -88,9 +96,14 @@
             .OrderBy(s => s.House).ThenBy(s => s.SearchCode)
             .AsSplitQuery()
             .ToListAsync();
-        rows = shares.Select(ToRow).ToList();
+        var market = await ShareMarket.LiveByShareAsync(db);
+        rows = shares.Select(s => ToRow(s) with { Market = market.TryGetValue(s.Id, out var l) ? MarketText(l) : "" }).ToList();
         houses = rows.Select(r => r.House).Distinct().Order().ToList();
     }
+
+    public static string MarketText(ShareListing l) =>
+        (l.Kind == ListingKind.Sale ? "Till salu" : "Byte") + (l.Status == ListingStatus.Reserved ? ", reserverad" : "")
+        + (l.PriceText is null ? "" : $" · {l.PriceText}");
 
     private static Row ToRow(Share s)
     {

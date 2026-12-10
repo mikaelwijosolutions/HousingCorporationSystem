@@ -14,6 +14,7 @@ else
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
         <MudIconButton Href="admin/andelar" Icon="@Icons.Material.Filled.ArrowBack" />
         <MudText Typo="Typo.h4">Andel @share.SearchCode</MudText>
+        @if (listing is not null) { <MudChip T="string" Color="Color.Info">@Shares.MarketText(listing)</MudChip> }
         <MudSpacer />
         @if (canWrite)
         {
@@ -129,6 +130,7 @@ else
     private FeeYear? fee;
     private List<Invoice> invoices = [];
     private List<OwnershipTransfer> history = [];
+    private ShareListing? listing;
 
     private string TransferHref
     {
@@ -157,6 +159,7 @@ else
         invoices = await db.Invoices.AsNoTracking().Include(i => i.Member)
             .Where(i => i.Ownership!.ShareId == Id)
             .OrderByDescending(i => i.Year).Take(10).ToListAsync();
+        listing = (await ShareMarket.LiveByShareAsync(db)).GetValueOrDefault(Id);
         history = await db.OwnershipTransfers.AsNoTracking().Where(t => t.ShareId == Id)
             .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
     }
