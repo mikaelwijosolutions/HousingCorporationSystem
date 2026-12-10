@@ -2,13 +2,92 @@
 
 <PageTitle>Fjällsätern</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Välkommen till Fjällsätern</MudText>
+<section class="fs-hero">
+    <div class="fs-hero-text">
+        <p class="fs-hero-eyebrow">Brf Fjällsätern · Tänndalen</p>
+        <h1 class="fs-hero-title">Välkommen till Fjällsätern</h1>
+        <p class="fs-hero-lead">Stugbyn 800 meter över havet i Sveriges sydligaste högfjällsområde.</p>
+        <AuthorizeView>
+            <Authorized>
+                <AuthorizeView Policy="@Policies.Member" Context="member">
+                    <MudButton Href="mina-sidor" Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Large"
+                               StartIcon="@Icons.Material.Outlined.Person">Mina sidor</MudButton>
+                </AuthorizeView>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="Account/Login" Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.Login">Logga in</MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</section>
+
 <AuthorizeView>
     <Authorized>
-        <MudText>Du är inloggad. Välj i menyn till vänster.</MudText>
+        <AuthorizeView Policy="@Policies.Staff" Context="staff">
+            <MudText Typo="Typo.h6" Class="fs-section-title">Administration</MudText>
+            <MudGrid Spacing="3" Class="mb-8">
+                <AuthorizeView Policy="@Policies.Read" Context="read">
+                    @foreach (var (title, href, icon, text) in adminShortcuts)
+                    {
+                        <MudItem xs="12" sm="6" md="3">
+                            <a href="@href" class="fs-tile">
+                                <MudIcon Icon="@icon" Class="fs-tile-icon" />
+                                <span class="fs-tile-title">@title</span>
+                                <span class="fs-tile-text">@text</span>
+                            </a>
+                        </MudItem>
+                    }
+                </AuthorizeView>
+            </MudGrid>
+        </AuthorizeView>
     </Authorized>
     <NotAuthorized>
-        <MudText Class="mb-4">Som delägare kan du logga in med BankID och se dina andelar, veckor och årsavgifter.</MudText>
-        <MudButton Href="Account/Login" Variant="Variant.Filled" Color="Color.Primary">Logga in</MudButton>
+        <MudPaper Class="fs-intro pa-6 mb-8" Elevation="0">
+            <MudText Typo="Typo.h6" GutterBottom="true">För andelsägare</MudText>
+            <MudText Class="mb-0">
+                Logga in med Mobilt BankID för att se dina andelar och veckor, anmäla om du kommer och se dina årsavgifter.
+            </MudText>
+        </MudPaper>
     </NotAuthorized>
 </AuthorizeView>
+
+<MudText Typo="Typo.h6" Class="fs-section-title">Inför vistelsen</MudText>
+<MudGrid Spacing="3" Class="mb-8">
+    @foreach (var link in SiteLinks.Stay)
+    {
+        <MudItem xs="12" sm="6" md="3">
+            <a href="@link.Url" target="_blank" rel="noopener" class="fs-tile">
+                <MudIcon Icon="@link.Icon" Class="fs-tile-icon" />
+                <span class="fs-tile-title">@link.Title <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Class="fs-tile-ext" /></span>
+                <span class="fs-tile-text">@link.Description</span>
+            </a>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudPaper Class="fs-about mb-4" Elevation="0">
+    <img src="img/sommar-stuga.webp" alt="En av stugorna i Fjällsätern en sommardag" class="fs-about-img" loading="lazy" width="960" height="340" />
+    <div class="fs-about-body">
+        <MudText Typo="Typo.h6" GutterBottom="true">Fjällsätern året runt</MudText>
+        <MudText Class="mb-4" Style="color: var(--mud-palette-text-secondary)">
+            Skidåkning på vintern och fjällvandring på sommaren. Läs mer om stugbyn och området på föreningens webbplats.
+        </MudText>
+        <div class="fs-chips">
+            @foreach (var link in SiteLinks.Area.Concat(SiteLinks.Association))
+            {
+                <MudChip T="string" Href="@link.Url" Target="_blank" Icon="@link.Icon" Variant="Variant.Outlined" Color="Color.Primary">@link.Title</MudChip>
+            }
+        </div>
+    </div>
+</MudPaper>
+
+@code {
+    private static readonly (string Title, string Href, string Icon, string Text)[] adminShortcuts =
+    [
+        ("Veckans gäster", "admin/veckans-gaster", Icons.Material.Outlined.EventAvailable, "Vilka som kommer och inte kommer i veckan"),
+        ("Stugor och veckor", "admin/stugor", Icons.Material.Outlined.Cabin, "Ägare per stuga och vecka"),
+        ("Medlemmar", "admin/medlemmar", Icons.Material.Outlined.People, "Medlemsregistret"),
+        ("Årsavgift", "admin/arsavgift", Icons.Material.Outlined.Receipt, "Årets avgifter och fakturering"),
+    ];
+}
