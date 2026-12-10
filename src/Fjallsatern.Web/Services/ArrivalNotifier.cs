@@ -58,7 +58,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
             var subject = n.Status == ArrivalStatus.Coming
                 ? $"Ankomstanmälan stuga {w.House}, vecka {w.WeekNumber}"
                 : $"{status}: stuga {w.House}, vecka {w.WeekNumber}";
-            await SendAllAsync(s.ArrivalRecipients, subject, html.ToString());
+            await SendAllAsync(s.ArrivalRecipients, $"{s.ShortName}: {subject}", html.ToString());
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not e-mail the arrival notice for share-week {ShareWeek} {Year}", shareWeekId, year); }
     }
@@ -89,7 +89,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
                 <tr><td>Meddelande</td><td>{enc.Encode(c.Message ?? "")}</td></tr>
                 </table>
                 """;
-            await SendAllAsync(s.CheckOutRecipients, $"Utcheckning stuga {w.House}, vecka {w.WeekNumber}", html);
+            await SendAllAsync(s.CheckOutRecipients, $"{s.ShortName}: Utcheckning stuga {w.House}, vecka {w.WeekNumber}", html);
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not e-mail the check-out for share-week {ShareWeek} {Year}", shareWeekId, year); }
     }
@@ -98,7 +98,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
     {
         foreach (var to in recipients)
         {
-            try { await mail.SendAsync(to, "Fjällsätern: " + subject, html); }
+            try { await mail.SendAsync(to, subject, html); }
             catch (Exception ex) { logger.LogWarning(ex, "Could not send '{Subject}' to {To}", subject, to); }
         }
     }

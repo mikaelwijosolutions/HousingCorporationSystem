@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @inject SystemSettings Settings
+@implements IDisposable
 
 <MudThemeProvider Theme="FjallsaternTheme.Theme" />
 <MudPopoverProvider />
@@ -12,8 +13,8 @@
                        OnClick="@(() => drawerOpen = !drawerOpen)" aria-label="Visa eller dölj menyn"
                        data-fs-static-menu="@(RendererInfo.IsInteractive ? null : "true")" />
         <a href="" class="fs-appbar-brand">
-            <img src="img/lodjuret.webp" alt="" width="34" height="33" />
-            <span>Fjällsätern</span>
+            <img src="@site.LogoUrl" alt="" height="33" class="fs-logo" />
+            <span>@site.ShortName</span>
         </a>
         <MudSpacer />
         <AuthorizeView>
@@ -34,10 +35,10 @@
     </MudAppBar>
     <MudDrawer @bind-Open="drawerOpen" ClipMode="DrawerClipMode.Never" Elevation="0" Variant="DrawerVariant.Responsive" Class="fs-drawer">
         <a href="" class="fs-drawer-brand">
-            <img src="img/lodjuret.webp" alt="Lodjuret, Brf Fjällsäterns symbol" width="76" height="73" />
+            <img src="@site.LogoUrl" alt="@($"{site.AssociationName}s symbol")" height="73" class="fs-logo" />
             <span class="fs-drawer-brand-text">
-                <span class="fs-drawer-brand-name">Brf Fjällsätern</span>
-                <span class="fs-drawer-brand-place">Tänndalen</span>
+                <span class="fs-drawer-brand-name">@site.AssociationName</span>
+                @if (!string.IsNullOrWhiteSpace(site.Place)) { <span class="fs-drawer-brand-place">@site.Place</span> }
             </span>
         </a>
         <NavMenu />
@@ -48,10 +49,23 @@
         </MudContainer>
         <footer class="fs-footer">
             <MudContainer MaxWidth="MaxWidth.Large" Class="fs-footer-inner">
-                <span>Brf Fjällsätern · Tänndalen</span>
+                <span>
+                    @site.NameAndPlace()
+                    @foreach (var line in FooterLines)
+                    {
+                        <span class="fs-footer-detail"> · @line</span>
+                    }
+                </span>
                 <span class="fs-footer-links">
-                    <a href="@SiteLinks.Website" target="_blank" rel="noopener">fjallsatern.se</a>
-                    <a href="mailto:@contactEmail">@contactEmail</a>
+                    @if (site.Phone is { Length: > 0 } phone)
+                    {
+                        <a href="@($"tel:{phone.Replace(" ", "").Replace("-", "")}")">@phone</a>
+                    }
+                    @if (site.Website is { Length: > 0 } web)
+                    {
+                        <a href="@web" target="_blank" rel="noopener">@WebsiteLabel(web)</a>
+                    }
+                    <a href="mailto:@site.ContactEmail">@site.ContactEmail</a>
                     <a href="https://fjallsatern.se/kontakt/kontaktuppgifter" target="_blank" rel="noopener">Kontakt</a>
                 </span>
             </MudContainer>
@@ -67,11 +81,29 @@
 
 @code {
     private bool drawerOpen = true;
-    private string contactEmail = SiteLinks.Email;
+    private SettingsValues site = new();
+
+    private IEnumerable<string> FooterLines =>
+        new[] { site.StreetAddress, site.PostalAddress, site.OrganisationNumber is { Length: > 0 } org ? $"Org.nr {org}" : null }
+            .Where(x => !string.IsNullOrWhiteSpace(x)).OfType<string>();
+
+    private static string WebsiteLabel(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : url;
 
     protected override async Task OnInitializedAsync()
     {
-        try { contactEmail = (await Settings.GetAsync()).ContactEmail; }
-        catch (Exception) { contactEmail = Settings.Current.ContactEmail; } // never break the layout over a setting
+        site = Settings.Current;
+        try { site = await Settings.GetAsync(); }
+        catch (Exception) { } // never break the layout over a setting
+        Settings.Changed += OnSettingsChanged;
     }
+
+    // Name, logo or contact details changed on the settings page: show them without a reload.
+    private void OnSettingsChanged() => _ = InvokeAsync(async () =>
+    {
+        try { site = await Settings.GetAsync(); } catch (Exception) { return; }
+        StateHasChanged();
+    });
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
 }

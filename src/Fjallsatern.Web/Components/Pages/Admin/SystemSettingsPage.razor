@@ -10,7 +10,7 @@
 
 <MudText Typo="Typo.h4" GutterBottom="true">Systeminställningar</MudText>
 <MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 50rem">
-    Priser och adresser som appen använder. Ändringarna gäller direkt.
+    Föreningens namn, logotyp och kontaktuppgifter, och priser och adresser som appen använder. Ändringarna gäller direkt.
 </MudText>
 
 @if (model is null)
@@ -20,6 +20,57 @@
 else
 {
     <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5" Style="height:100%">
+                <MudText Typo="Typo.h6" GutterBottom="true">Föreningen</MudText>
+                <MudTextField @bind-Value="model.AssociationName" Label="Föreningens namn" MaxLength="100" Class="mb-3"
+                              HelperText="Visas i menyn, längst ner och på inloggningssidan, t.ex. Brf Fjällsätern" />
+                <MudTextField @bind-Value="model.ShortName" Label="Kort namn" MaxLength="40" Class="mb-3"
+                              HelperText="Visas i toppen och på startsidan, t.ex. Fjällsätern" />
+                <MudTextField @bind-Value="model.Place" Label="Ort" MaxLength="60" Class="mb-3" HelperText="Visas under namnet, t.ex. Tänndalen" />
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.StreetAddress" Label="Gatuadress" MaxLength="100" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.PostalAddress" Label="Postnummer och ort" MaxLength="100" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.Phone" Label="Telefon" MaxLength="40" InputType="InputType.Telephone" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.OrganisationNumber" Label="Organisationsnummer" MaxLength="20" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.ContactEmail" Label="E-post" MaxLength="100" InputType="InputType.Email" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.Website" Label="Webbplats" MaxLength="200" Placeholder="https://fjallsatern.se/" /></MudItem>
+                </MudGrid>
+                <MudText Typo="Typo.caption" Class="d-block mt-2 mud-text-secondary">Kontaktuppgifterna visas längst ner på varje sida.</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5" Style="height:100%">
+                <MudText Typo="Typo.h6" GutterBottom="true">Logotyp och flikikon</MudText>
+                <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+                    PNG, JPG, GIF, WebP eller ICO, högst 1 MB. Bilden sparas direkt när du väljer den.
+                </MudText>
+                @foreach (var img in Images)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Class="mb-4">
+                        <div style="width:96px; height:72px; display:flex; align-items:center; justify-content:center; border:1px solid var(--mud-palette-lines-default); border-radius:8px; background:var(--mud-palette-background-gray)">
+                            <img src="@img.Url" alt="" style="max-width:80px; max-height:60px; object-fit:contain" />
+                        </div>
+                        <div style="flex:1">
+                            <MudText Typo="Typo.subtitle2">@img.Title</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@img.Help</MudText>
+                            <MudStack Row="true" Spacing="1" Class="mt-1">
+                                <MudFileUpload T="IBrowserFile" FilesChanged="file => UploadAsync(img.Key, file)" Accept=".png,.jpg,.jpeg,.gif,.webp,.ico">
+                                    <ActivatorContent>
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="uploading"
+                                                   StartIcon="@Icons.Material.Filled.Upload">Ladda upp</MudButton>
+                                    </ActivatorContent>
+                                </MudFileUpload>
+                                @if (img.Custom)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="uploading" OnClick="() => ResetAsync(img.Key)">Återställ</MudButton>
+                                }
+                            </MudStack>
+                        </div>
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-5">
                 <MudText Typo="Typo.h6" GutterBottom="true">Priser på ankomstanmälan</MudText>
@@ -39,8 +90,6 @@ else
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post, de syns ändå i inkorgen." />
                 <MudTextField @bind-Value="model.CheckOutEmail" Label="Utcheckningar skickas till" Class="mb-3"
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post." />
-                <MudTextField @bind-Value="model.ContactEmail" Label="Föreningens e-post" Class="mb-3"
-                              HelperText="Visas längst ner på varje sida." />
                 @if (!Mail.IsConfigured)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true">E-post är inte inställd på servern än, så inget skickas förrän den är det.</MudAlert>
@@ -66,7 +115,26 @@ else
         public string? ArrivalEmail { get; set; }
         public string? CheckOutEmail { get; set; }
         public string ContactEmail { get; set; } = "";
+        public string AssociationName { get; set; } = "";
+        public string ShortName { get; set; } = "";
+        public string? Place { get; set; }
+        public string? StreetAddress { get; set; }
+        public string? PostalAddress { get; set; }
+        public string? Phone { get; set; }
+        public string? OrganisationNumber { get; set; }
+        public string? Website { get; set; }
     }
+
+    private sealed record BrandImage(string Key, string Title, string Help, string Url, bool Custom);
+    private SettingsValues current = new();
+    private bool uploading;
+
+    private IEnumerable<BrandImage> Images =>
+    [
+        new(SystemSettings.LogoKey, "Logotyp i menyn", "Visas i menyn, i toppen och på inloggningssidan.", current.LogoUrl, current.LogoVersion is not null),
+        new(SystemSettings.FaviconKey, "Flikikon", "Ikonen i webbläsarens flik. Helst kvadratisk, t.ex. 64 × 64 pixlar.",
+            current.FaviconUrl ?? "favicon.png", current.FaviconVersion is not null),
+    ];
 
     private Model? model;
     private bool saving;
@@ -76,13 +144,60 @@ else
 
     private async Task LoadAsync()
     {
-        var s = await Settings.GetAsync();
+        var s = current = await Settings.GetAsync();
         model = new Model
         {
             LinenSetPrice = s.LinenSetPrice, FirewoodCartonPrice = s.FirewoodCartonPrice,
             ArrivalEmail = s.ArrivalEmail, CheckOutEmail = s.CheckOutEmail, ContactEmail = s.ContactEmail,
+            AssociationName = s.AssociationName, ShortName = s.ShortName, Place = s.Place,
+            StreetAddress = s.StreetAddress, PostalAddress = s.PostalAddress, Phone = s.Phone,
+            OrganisationNumber = s.OrganisationNumber, Website = s.Website,
         };
         lastChange = await Settings.LastChangeAsync();
+    }
+
+    private async Task UploadAsync(string key, IBrowserFile? file)
+    {
+        if (file is null) return;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        if (file.Size > SystemSettings.MaxFileBytes)
+        {
+            Snackbar.Add("Bilden får vara högst 1 MB.", Severity.Error);
+            return;
+        }
+        uploading = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await using (var stream = file.OpenReadStream(SystemSettings.MaxFileBytes))
+                await stream.CopyToAsync(ms);
+            if (await Settings.SaveFileAsync(key, ms.ToArray(), user.Identity?.Name) is { } error)
+            {
+                Snackbar.Add(error, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} uploaded a new {Key}", user.Identity?.Name, key);
+            current = await Settings.GetAsync();
+            Snackbar.Add(key == SystemSettings.LogoKey ? "Logotypen är bytt." : "Flikikonen är bytt. Ladda om sidan för att se den i fliken.", Severity.Success);
+        }
+        catch (IOException) { Snackbar.Add("Bilden kunde inte läsas. Prova igen.", Severity.Error); }
+        finally { uploading = false; }
+    }
+
+    private async Task ResetAsync(string key)
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        uploading = true;
+        try
+        {
+            await Settings.RemoveFileAsync(key);
+            Logger.LogInformation("Audit: {User} reset the {Key}", user.Identity?.Name, key);
+            current = await Settings.GetAsync();
+            Snackbar.Add("Standardbilden används igen.", Severity.Success);
+        }
+        finally { uploading = false; }
     }
 
     private async Task SaveAsync()
@@ -97,6 +212,9 @@ else
             {
                 LinenSetPrice = model.LinenSetPrice, FirewoodCartonPrice = model.FirewoodCartonPrice,
                 ArrivalEmail = model.ArrivalEmail, CheckOutEmail = model.CheckOutEmail, ContactEmail = model.ContactEmail,
+                AssociationName = model.AssociationName, ShortName = model.ShortName, Place = model.Place,
+                StreetAddress = model.StreetAddress, PostalAddress = model.PostalAddress, Phone = model.Phone,
+                OrganisationNumber = model.OrganisationNumber, Website = model.Website,
             }, user.Identity?.Name);
             if (errors.Count > 0)
             {

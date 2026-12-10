@@ -23,6 +23,37 @@ public sealed record SettingsValues
     /// <summary>The association's contact address, shown in the footer.</summary>
     public string ContactEmail { get; init; } = "info@fjallsatern.se";
 
+    /// <summary>Full name, e.g. "Brf Fjällsätern": menu, footer, login page.</summary>
+    public string AssociationName { get; init; } = "Brf Fjällsätern";
+
+    /// <summary>Short name, e.g. "Fjällsätern": top bar and start page.</summary>
+    public string ShortName { get; init; } = "Fjällsätern";
+
+    /// <summary>Where the association is, e.g. "Tänndalen", shown under the name.</summary>
+    public string? Place { get; init; } = "Tänndalen";
+
+    public string? StreetAddress { get; init; }
+    /// <summary>Postal code and town.</summary>
+    public string? PostalAddress { get; init; }
+    public string? Phone { get; init; }
+    public string? OrganisationNumber { get; init; }
+    public string? Website { get; init; } = "https://fjallsatern.se/";
+
+    /// <summary>Version (ticks) of an uploaded logo, or null for the built-in one. Not saved by <see cref="SystemSettings.SaveAsync"/>.</summary>
+    public long? LogoVersion { get; init; }
+    /// <summary>Version (ticks) of an uploaded tab icon, or null for the built-in one.</summary>
+    public long? FaviconVersion { get; init; }
+
+    /// <summary>"Brf Fjällsätern · Tänndalen", or just the name.</summary>
+    public string NameAndPlace(string separator = " · ") =>
+        string.IsNullOrWhiteSpace(Place) ? AssociationName : AssociationName + separator + Place;
+
+    /// <summary>The menu logo: the uploaded one, or the lynx.</summary>
+    public string LogoUrl => LogoVersion is long v ? $"branding/{SystemSettings.LogoKey}?v={v}" : "img/lodjuret.webp";
+
+    /// <summary>The tab icon, or null to use the built-in ones.</summary>
+    public string? FaviconUrl => FaviconVersion is long v ? $"branding/{SystemSettings.FaviconKey}?v={v}" : null;
+
     /// <summary>The addresses in <see cref="ArrivalEmail"/>.</summary>
     public IReadOnlyList<string> ArrivalRecipients => SystemSettings.SplitEmails(ArrivalEmail);
 
@@ -41,6 +72,21 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
     private const string ArrivalEmailKey = "Arrival.NotifyEmail";
     private const string CheckOutEmailKey = "CheckOut.NotifyEmail";
     private const string ContactEmailKey = "Association.ContactEmail";
+    private const string NameKey = "Association.Name";
+    private const string ShortNameKey = "Association.ShortName";
+    private const string PlaceKey = "Association.Place";
+    private const string StreetKey = "Association.StreetAddress";
+    private const string PostalKey = "Association.PostalAddress";
+    private const string PhoneKey = "Association.Phone";
+    private const string OrgNoKey = "Association.OrganisationNumber";
+    private const string WebsiteKey = "Association.Website";
+
+    public const string LogoKey = "logo";
+    public const string FaviconKey = "favicon";
+    public static readonly string[] FileKeys = [LogoKey, FaviconKey];
+
+    /// <summary>Largest image that can be uploaded.</summary>
+    public const int MaxFileBytes = 1_000_000;
 
     private volatile SettingsValues? _cached;
 
@@ -59,6 +105,20 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
             ArrivalEmail = rows.TryGetValue(ArrivalEmailKey, out var a) ? a : defaults.ArrivalEmail,
             CheckOutEmail = rows.TryGetValue(CheckOutEmailKey, out var o) ? o : defaults.CheckOutEmail,
             ContactEmail = rows.GetValueOrDefault(ContactEmailKey) is { Length: > 0 } ce ? ce : defaults.ContactEmail,
+            AssociationName = rows.GetValueOrDefault(NameKey) is { Length: > 0 } name ? name : defaults.AssociationName,
+            ShortName = rows.GetValueOrDefault(ShortNameKey) is { Length: > 0 } sn ? sn : defaults.ShortName,
+            Place = Text(rows, PlaceKey, defaults.Place),
+            StreetAddress = Text(rows, StreetKey, defaults.StreetAddress),
+            PostalAddress = Text(rows, PostalKey, defaults.PostalAddress),
+            Phone = Text(rows, PhoneKey, defaults.Phone),
+            OrganisationNumber = Text(rows, OrgNoKey, defaults.OrganisationNumber),
+            Website = Text(rows, WebsiteKey, defaults.Website),
+        };
+        var files = await db.AppFiles.AsNoTracking().Select(f => new { f.Key, f.UpdatedAtUtc }).ToListAsync(ct);
+        c = c with
+        {
+            LogoVersion = files.FirstOrDefault(f => f.Key == LogoKey)?.UpdatedAtUtc.Ticks,
+            FaviconVersion = files.FirstOrDefault(f => f.Key == FaviconKey)?.UpdatedAtUtc.Ticks,
         };
         _cached = c;
         return c;
@@ -77,6 +137,18 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         CheckEmails(errors, "Utcheckningar skickas till", v.CheckOutEmail);
         if (string.IsNullOrWhiteSpace(v.ContactEmail)) errors.Add("Ange föreningens e-postadress.");
         else CheckEmails(errors, "Föreningens e-post", v.ContactEmail);
+        if (string.IsNullOrWhiteSpace(v.AssociationName)) errors.Add("Ange föreningens namn.");
+        if (string.IsNullOrWhiteSpace(v.ShortName)) errors.Add("Ange ett kort namn.");
+        foreach (var (label, value, max) in new[]
+                 {
+                     ("Namn", v.AssociationName, 100), ("Kort namn", v.ShortName, 40), ("Ort", v.Place, 60),
+                     ("Gatuadress", v.StreetAddress, 100), ("Postnummer och ort", v.PostalAddress, 100),
+                     ("Telefon", v.Phone, 40), ("Organisationsnummer", v.OrganisationNumber, 20), ("Webbplats", v.Website, 200),
+                 })
+            if (value?.Trim().Length > max) errors.Add($"{label} får vara högst {max} tecken.");
+        if (!string.IsNullOrWhiteSpace(v.Website)
+            && !(Uri.TryCreate(v.Website.Trim(), UriKind.Absolute, out var site) && site.Scheme is "https" or "http"))
+            errors.Add("Webbplatsen ska vara en hel adress, t.ex. https://fjallsatern.se/.");
         if (errors.Count > 0) return errors;
 
         await using var db = await factory.CreateDbContextAsync(ct);
@@ -99,10 +171,78 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         Set(ArrivalEmailKey, JoinEmails(v.ArrivalEmail));
         Set(CheckOutEmailKey, JoinEmails(v.CheckOutEmail));
         Set(ContactEmailKey, v.ContactEmail.Trim());
+        Set(NameKey, v.AssociationName.Trim());
+        Set(ShortNameKey, v.ShortName.Trim());
+        Set(PlaceKey, Clean(v.Place));
+        Set(StreetKey, Clean(v.StreetAddress));
+        Set(PostalKey, Clean(v.PostalAddress));
+        Set(PhoneKey, Clean(v.Phone));
+        Set(OrgNoKey, Clean(v.OrganisationNumber));
+        Set(WebsiteKey, Clean(v.Website));
         await db.SaveChangesAsync(ct);
         _cached = null;
         Changed?.Invoke();
         return [];
+    }
+
+    /// <summary>An uploaded image, or null if none (the built-in one is used).</summary>
+    public async Task<AppFile?> GetFileAsync(string key, CancellationToken ct = default)
+    {
+        if (!FileKeys.Contains(key)) return null;
+        await using var db = await factory.CreateDbContextAsync(ct);
+        return await db.AppFiles.AsNoTracking().SingleOrDefaultAsync(f => f.Key == key, ct);
+    }
+
+    /// <summary>
+    /// Stores the logo or tab icon. Only PNG, JPEG, GIF, WebP and ICO are accepted, recognised by their content
+    /// (not the file name), so nothing else can be served from the app as an image. Returns an error or null.
+    /// </summary>
+    public async Task<string?> SaveFileAsync(string key, byte[] data, string? updatedBy, CancellationToken ct = default)
+    {
+        if (!FileKeys.Contains(key)) return "Okänd bild.";
+        if (data.Length == 0) return "Filen är tom.";
+        if (data.Length > MaxFileBytes) return "Bilden får vara högst 1 MB.";
+        var type = ImageType(data);
+        if (type is null) return "Bilden ska vara PNG, JPG, GIF, WebP eller ICO.";
+
+        await using (var db = await factory.CreateDbContextAsync(ct))
+        {
+            var row = await db.AppFiles.SingleOrDefaultAsync(f => f.Key == key, ct);
+            if (row is null) db.AppFiles.Add(row = new AppFile { Key = key });
+            row.ContentType = type;
+            row.Data = data;
+            row.UpdatedAtUtc = DateTime.UtcNow;
+            row.UpdatedBy = updatedBy is { Length: > 256 } ? updatedBy[..256] : updatedBy;
+            await db.SaveChangesAsync(ct);
+        }
+        _cached = null;
+        Changed?.Invoke();
+        return null;
+    }
+
+    /// <summary>Goes back to the built-in image.</summary>
+    public async Task RemoveFileAsync(string key, CancellationToken ct = default)
+    {
+        await using (var db = await factory.CreateDbContextAsync(ct))
+        {
+            var row = await db.AppFiles.SingleOrDefaultAsync(f => f.Key == key, ct);
+            if (row is null) return;
+            db.AppFiles.Remove(row);
+            await db.SaveChangesAsync(ct);
+        }
+        _cached = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The image type from the file's first bytes, or null if it isn't one we accept.</summary>
+    public static string? ImageType(ReadOnlySpan<byte> d)
+    {
+        if (d.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return "image/png";
+        if (d.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return "image/jpeg";
+        if (d.StartsWith("GIF87a"u8) || d.StartsWith("GIF89a"u8)) return "image/gif";
+        if (d.Length >= 12 && d.StartsWith("RIFF"u8) && d[8..12].SequenceEqual("WEBP"u8)) return "image/webp";
+        if (d.StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0x01, 0x00])) return "image/x-icon";
+        return null;
     }
 
     /// <summary>When and by whom the settings were last changed, or null if never.</summary>
@@ -117,6 +257,12 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         string.IsNullOrWhiteSpace(value) ? [] :
         value.Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
              .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>A saved text setting; saved empty means empty, never saved means the default.</summary>
+    private static string? Text(Dictionary<string, string?> rows, string key, string? fallback) =>
+        rows.TryGetValue(key, out var v) ? v : fallback;
 
     private static string? JoinEmails(string? value) => SplitEmails(value) is { Count: > 0 } list ? string.Join(", ", list) : null;
 

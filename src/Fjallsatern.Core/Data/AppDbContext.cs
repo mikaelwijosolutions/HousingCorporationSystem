@@ -38,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<CheckOutReport> CheckOutReports => Set<CheckOutReport>();
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<AppFile> AppFiles => Set<AppFile>();
     public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
@@ -279,6 +280,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(100);
             e.Property(x => x.Value).HasMaxLength(2000);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        b.Entity<AppFile>(e =>
+        {
+            // Logo and tab icon; public (the login page shows the logo), changed only on the settings page.
+            e.ToTable("AppFiles");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(40);
+            e.Property(x => x.ContentType).HasMaxLength(100);
+            e.Property(x => x.Data).HasColumnType("longblob");
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
         });
 
