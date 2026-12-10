@@ -161,7 +161,16 @@ else
                         @foreach (var o in member.Ownerships)
                         {
                             <tr>
-                                <td>@o.SearchCode</td>
+                                <td>
+                                    @o.SearchCode
+                                    @if (canWrite && o.ShareId is int sellShareId)
+                                    {
+                                        <MudTooltip Text="Sälj eller överlåt andelen till en ny ägare">
+                                            <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small" Color="Color.Primary"
+                                                           Href="@($"admin/andelar/{sellShareId}/overlat?fran={member.Id}")" />
+                                        </MudTooltip>
+                                    }
+                                </td>
                                 <td>@o.Share?.House</td>
                                 <td>@(o.Share is null ? "" : string.Join(", ", o.Share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w)))</td>
                                 <td>@((int)o.Category)</td>
@@ -236,6 +245,7 @@ else
             </MudPaper>
         </MudItem>
     </MudGrid>
+    <MemberTransfers MemberId="member.Id" />
 }
 
 @code {

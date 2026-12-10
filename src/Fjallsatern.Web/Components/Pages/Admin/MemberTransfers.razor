@@ -1,0 +1,23 @@
+@* Shares this member has bought or sold through the app. Loads itself so the member page needs no extra code. *@
+@inject MemberData Data
+
+@if (rows.Count > 0)
+{
+    <MudPaper Class="pa-4 mt-4">
+        <MudText Typo="Typo.h6">Köpta och sålda andelar</MudText>
+        <OwnershipTransferTable Rows="rows" ShowShare="true" />
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int MemberId { get; set; }
+    private List<OwnershipTransfer> rows = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await db.OwnershipTransfers.AsNoTracking()
+            .Where(t => t.FromMemberId == MemberId || t.ToMemberId == MemberId)
+            .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
+    }
+}

@@ -1,0 +1,225 @@
+@page "/admin/andelar/{ShareId:int}/overlat"
+@attribute [Authorize(Policy = Policies.Admin)]
+@using Fjallsatern.Core.Security
+@inject MemberData Data
+@inject IFieldProtector Protector
+@inject ILogger<ShareTransfer> Logger
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>Sälj eller överlåt andel</PageTitle>
+
+@if (share is null)
+{
+    <MudText>@(loaded ? "Andelen finns inte." : "Laddar…")</MudText>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudIconButton Href="@(From is int f ? $"admin/medlemmar/{f}" : "admin/medlemmar")" Icon="@Icons.Material.Filled.ArrowBack" />
+        <MudText Typo="Typo.h4">Sälj eller överlåt andel</MudText>
+    </MudStack>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Andel @share.SearchCode</MudText>
+                <MudText>
+                    Hus @share.House, @(share.Weeks.Count == 1 ? "vecka" : "veckor")
+                    @string.Join(", ", share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w))
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mb-3">Hela andelen följer med, med alla sina veckor.</MudText>
+
+                <MudText Typo="Typo.subtitle1">Vem säljer?</MudText>
+                <MudText Typo="Typo.body2">Bocka för alla ägare som lämnar andelen. Delägare som inte är förbockade står kvar som ägare.</MudText>
+                @foreach (var o in share.Ownerships.OrderBy(o => o.Category == OwnerCategory.Invoiced ? 0 : 1))
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudCheckBox T="bool" Value="req.LeavingMemberIds.Contains(o.MemberId)" ValueChanged="v => ToggleSeller(o.MemberId, v)"
+                                     Label="@($"{o.Member?.FullName} ({o.Member?.MemberCode})")" Disabled="busy" />
+                        <MudChip T="string" Size="Size.Small">@CategoryLabel(o.Category)</MudChip>
+                        @if (o.IsPledged)
+                        {
+                            <MudTooltip Text="@($"Pantsatt: {o.PledgeHolder}. Pantsättningen tas bort vid överlåtelsen.")">
+                                <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Color="Color.Warning" />
+                            </MudTooltip>
+                        }
+                    </MudStack>
+                }
+                @if (share.Ownerships.Any(o => o.IsPledged && req.LeavingMemberIds.Contains(o.MemberId)))
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Andelen är pantsatt. Kontrollera att panten är löst innan du överlåter.</MudAlert>
+                }
+
+                <MudText Typo="Typo.subtitle1" Class="mt-4">Ny ägare</MudText>
+                <MudRadioGroup T="bool" @bind-Value="buyerExisting">
+                    <MudRadio T="bool" Value="false" Color="Color.Primary">Ny person</MudRadio>
+                    <MudRadio T="bool" Value="true" Color="Color.Primary">Befintlig medlem</MudRadio>
+                </MudRadioGroup>
+                @if (buyerExisting)
+                {
+                    <MudAutocomplete T="MemberPick" @bind-Value="buyerPick" SearchFunc="SearchMembers" Clearable="true"
+                                     Label="Sök medlem på namn eller ägar-id" DebounceInterval="300"
+                                     HelperText="Tidigare medlemmar går också att välja; de blir aktiva igen." />
+                }
+                else
+                {
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.PersonalNumber" Label="Personnummer" HelperText="Behövs för BankID-inloggning" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.Email" Label="E-post" InputType="InputType.Email" MaxLength="100" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="req.CareOf" Label="c/o" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="req.StreetAddress" Label="Gatuadress" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="req.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.Phone" Label="Telefon" MaxLength="30" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="req.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
+                    </MudGrid>
+                }
+
+                <MudText Typo="Typo.subtitle1" Class="mt-4">Överlåtelsen</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker @bind-Date="date" Label="Tillträdesdag" DateFormat="yyyy-MM-dd" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="req.PriceText" Label="Pris" MaxLength="60" HelperText="T.ex. 150 000 eller gåva" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="OwnerCategory" @bind-Value="req.BuyerCategory" Label="Kategori för nya ägaren">
+                            @foreach (var c in ShareTransfers.BuyerCategories)
+                            {
+                                <MudSelectItem T="OwnerCategory" Value="c">@CategoryLabel(c)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12"><MudTextField @bind-Value="req.Note" Label="Anmärkning" MaxLength="200" /></MudItem>
+                    <MudItem xs="12">
+                        <MudCheckBox @bind-Value="req.MarkFormerWhenNoShares" Label="Säljare som inte har någon andel kvar blir tidigare medlemmar" />
+                    </MudItem>
+                </MudGrid>
+                <MudText Typo="Typo.body2" Class="mt-2">
+                    Fakturor som redan är skapade ligger kvar på säljaren. Årets avgift faktureras den nya huvudägaren nästa gång
+                    fakturorna skapas, om andelen inte redan är fakturerad för året.
+                </MudText>
+                <MudStack Row="true" Class="mt-3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" StartIcon="@Icons.Material.Filled.SwapHoriz"
+                               Disabled="busy || req.LeavingMemberIds.Count == 0 || date is null || (buyerExisting && buyerPick is null)">Genomför överlåtelsen</MudButton>
+                    <MudButton Variant="Variant.Text" Href="@(From is int f2 ? $"admin/medlemmar/{f2}" : "admin/medlemmar")" Disabled="busy">Avbryt</MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Tidigare överlåtelser av andelen</MudText>
+                @if (history.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">Inga överlåtelser är registrerade i systemet. Äldre köp syns som Köpt och Säljare på ägarraden.</MudText>
+                }
+                else
+                {
+                    <OwnershipTransferTable Rows="history" />
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int ShareId { get; set; }
+    [SupplyParameterFromQuery(Name = "fran")] public int? From { get; set; }
+
+    private Share? share;
+    private bool loaded;
+    private bool busy;
+    private ShareTransferRequest req = new();
+    private DateTime? date = DateTime.Today;
+    private bool buyerExisting;
+    private MemberPick? buyerPick;
+    private List<OwnershipTransfer> history = [];
+
+    public sealed record MemberPick(int Id, string Code, string Name, bool Former)
+    {
+        public override string ToString() => $"{Name} ({Code}){(Former ? ", tidigare medlem" : "")}";
+    }
+
+    public static string CategoryLabel(OwnerCategory c) => c switch
+    {
+        OwnerCategory.Invoiced => "11 huvudägare",
+        OwnerCategory.CoOwner => "12 medägare",
+        OwnerCategory.Excluded => "10 städvecka",
+        OwnerCategory.Arrival => "22 BRFFS",
+        _ => ((int)c).ToString(),
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        share = await db.Shares.AsNoTracking()
+            .Include(s => s.Weeks)
+            .Include(s => s.Ownerships).ThenInclude(o => o.Member)
+            .SingleOrDefaultAsync(s => s.Id == ShareId);
+        history = await db.OwnershipTransfers.AsNoTracking().Where(t => t.ShareId == ShareId)
+            .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
+        loaded = true;
+        req = new ShareTransferRequest { ShareId = ShareId };
+        if (share is null) return;
+        // Start with the member the admin came from; when that is the huvudägare, the co-owners usually sell along.
+        var from = share.Ownerships.FirstOrDefault(o => o.MemberId == From);
+        if (from is not null)
+        {
+            req.LeavingMemberIds.Add(from.MemberId);
+            if (from.Category == OwnerCategory.Invoiced)
+                foreach (var o in share.Ownerships.Where(o => o.Category == OwnerCategory.CoOwner)) req.LeavingMemberIds.Add(o.MemberId);
+            if (from.Category == OwnerCategory.CoOwner) req.BuyerCategory = OwnerCategory.CoOwner;
+        }
+    }
+
+    private void ToggleSeller(int memberId, bool on)
+    {
+        if (on) req.LeavingMemberIds.Add(memberId); else req.LeavingMemberIds.Remove(memberId);
+    }
+
+    private async Task<IEnumerable<MemberPick>> SearchMembers(string? text, CancellationToken ct)
+    {
+        await using var db = await Data.OpenAsync(ct);
+        var leaving = req.LeavingMemberIds.ToList();
+        var q = db.Members.AsNoTracking().Where(m => !leaving.Contains(m.Id));
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var t = text.Trim();
+            q = q.Where(m => m.MemberCode.Contains(t) || m.FirstName.Contains(t) || m.LastName.Contains(t));
+        }
+        return await q.OrderBy(m => m.Status).ThenBy(m => m.LastName).ThenBy(m => m.FirstName).Take(20)
+            .Select(m => new MemberPick(m.Id, m.MemberCode, (m.FirstName + " " + m.LastName).Trim(), m.Status == MemberStatus.Former))
+            .ToListAsync(ct);
+    }
+
+    private async Task Save()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        req.BuyerMemberId = buyerExisting ? buyerPick?.Id : null;
+        if (buyerExisting && req.BuyerMemberId is null) return;
+        req.TransferredOn = date is DateTime d ? DateOnly.FromDateTime(d) : null;
+        busy = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var result = await ShareTransfers.TransferAsync(db, Protector, req, user.Identity?.Name);
+            if (!result.Succeeded)
+            {
+                foreach (var e in result.Errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} transferred share {Share} from members {From} to member {To}",
+                user.Identity?.Name, ShareId, string.Join(",", req.LeavingMemberIds), result.BuyerMemberId);
+            Snackbar.Add($"Andel {share?.SearchCode} är överlåten.", Severity.Success);
+            if (result.MarkedFormer.Count > 0)
+                Snackbar.Add($"Markerade som tidigare medlem: {string.Join(", ", result.MarkedFormer)}.", Severity.Info);
+            Nav.NavigateTo($"admin/medlemmar/{result.BuyerMemberId}");
+        }
+        finally { busy = false; }
+    }
+}

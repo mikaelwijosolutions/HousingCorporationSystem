@@ -1,0 +1,25 @@
+@* The transfer history of a share or a member. *@
+<MudSimpleTable Dense="true">
+    <thead><tr><th>Datum</th>@if (ShowShare) { <th>Andel</th> }<th>Från</th><th>Till</th><th>Pris</th></tr></thead>
+    <tbody>
+        @foreach (var t in Rows)
+        {
+            <tr>
+                <td>@t.TransferredOn.ToString("yyyy-MM-dd")</td>
+                @if (ShowShare) { <td>@t.SearchCode</td> }
+                <td><MudLink Href="@($"admin/medlemmar/{t.FromMemberId}")" Typo="Typo.body2">@t.FromName</MudLink> (@((int)t.FromCategory))</td>
+                <td><MudLink Href="@($"admin/medlemmar/{t.ToMemberId}")" Typo="Typo.body2">@t.ToName</MudLink> (@((int)t.ToCategory))</td>
+                <td>@t.PriceText</td>
+            </tr>
+            @if (!string.IsNullOrEmpty(t.Note))
+            {
+                <tr><td></td><td colspan="@(ShowShare ? 4 : 3)" style="font-size:0.85em">@t.Note</td></tr>
+            }
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    [Parameter, EditorRequired] public List<OwnershipTransfer> Rows { get; set; } = [];
+    [Parameter] public bool ShowShare { get; set; }
+}
