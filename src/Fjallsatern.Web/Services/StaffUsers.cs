@@ -86,15 +86,15 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             return new(Fail("Ange en giltig e-postadress."), false, null);
         if (await um.FindByEmailAsync(email) is not null)
             return new(Fail("Det finns redan en användare med den e-postadressen."), false, null);
-        if (memberId is int mid && await db.Users.AnyAsync(u => u.MemberId == mid))
-            return new(Fail("Andelsägaren är redan kopplad till en annan användare. Koppla loss den först."), false, null);
+        if (memberId is int mid && await LinkBlockerAsync(um, db, mid, null) is { } blocker)
+            return new(Fail(blocker), false, null);
 
-        var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true, MemberId = memberId };
+        var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
         var result = await um.CreateAsync(user);
         if (!result.Succeeded) return new(result, false, null);
         var wanted = ValidRoles(roles);
-        if (memberId is not null) wanted.Add(Roles.Member);
         if (wanted.Count > 0) result = await um.AddToRolesAsync(user, wanted);
+        if (result.Succeeded && memberId is not null) result = await LinkCoreAsync(um, db, user, memberId);
         if (!result.Succeeded) return new(result, false, null);
         logger.LogInformation("Audit: {Admin} invited {User} with permissions {Roles}, member {MemberId}", me, email, string.Join(",", wanted), memberId);
         return await SendInviteAsync(um, db, user, baseUri);
@@ -122,10 +122,46 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
         if (user.MemberId == memberId) return IdentityResult.Success;
-        if (memberId is int mid && await db.Users.AnyAsync(u => u.MemberId == mid && u.Id != user.Id))
-            return Fail("Andelsägaren är redan kopplad till en annan användare. Koppla loss den först.");
         if (memberId is null && user.Email is null)
             return Fail("Kontot skapades med BankID och har ingen e-post. Det kan inte kopplas loss, spärra det i stället.");
+        var result = await LinkCoreAsync(um, db, user, memberId);
+        logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me, user.Email, memberId);
+        return result;
+    }
+
+    /// <summary>
+    /// Why the member can't be linked to another user, or null if it can. A BankID-only login for the member
+    /// (no e-mail, no staff permissions) is not a blocker: linking replaces it, see <see cref="LinkCoreAsync"/>.
+    /// </summary>
+    private static async Task<string?> LinkBlockerAsync(UserManager<ApplicationUser> um, AppDbContext db, int memberId, string? exceptUserId)
+    {
+        var other = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.MemberId == memberId && u.Id != exceptUserId);
+        if (other is null || await IsBankIdOnlyAsync(um, other)) return null;
+        return $"Andelsägaren är redan kopplad till {other.Email ?? other.UserName}. Koppla loss den först.";
+    }
+
+    private static async Task<bool> IsBankIdOnlyAsync(UserManager<ApplicationUser> um, ApplicationUser u) =>
+        u.Email is null && u.PasswordHash is null
+        && !(await um.GetRolesAsync(u)).Any(r => Roles.Staff.Any(s => s.Role == r));
+
+    /// <summary>
+    /// Links the user to the member (or unlinks with null). If the member already has a BankID-only login, that
+    /// login account is removed, so the member's next BankID login signs in to this user instead.
+    /// </summary>
+    private async Task<IdentityResult> LinkCoreAsync(UserManager<ApplicationUser> um, AppDbContext db, ApplicationUser user, int? memberId)
+    {
+        if (memberId is int mid)
+        {
+            if (await LinkBlockerAsync(um, db, mid, user.Id) is { } blocker) return Fail(blocker);
+            var old = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.MemberId == mid && u.Id != user.Id);
+            if (old is not null)
+            {
+                var oldUser = await um.FindByIdAsync(old.Id);
+                var deleted = await um.DeleteAsync(oldUser!);
+                if (!deleted.Succeeded) return deleted;
+                logger.LogInformation("Audit: removed BankID-only account {Account} of member {MemberId}, replaced by {User}", old.UserName, mid, user.Email);
+            }
+        }
 
         user.MemberId = memberId;
         var result = await um.UpdateAsync(user);
@@ -136,7 +172,6 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             if (memberId is null && isMember) result = await um.RemoveFromRoleAsync(user, Roles.Member);
         }
         if (result.Succeeded) await um.UpdateSecurityStampAsync(user);
-        logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me, user.Email, memberId);
         return result;
     }
 
