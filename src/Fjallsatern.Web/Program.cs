@@ -1,4 +1,5 @@
 using Fjallsatern.Core.Data;
+using Fjallsatern.Core.Integrations;
 using Fjallsatern.Core.Security;
 using Fjallsatern.Core.Services;
 using Fjallsatern.Web.Components;
@@ -34,6 +35,12 @@ builder.Services.AddSingleton<IFieldProtector>(_ => new AesGcmFieldProtector(fie
 builder.Services.AddScoped<MemberMatcher>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ArrivalService>();
+builder.Services.AddScoped<StaffUsers>();
+
+// ---- External systems (OAuth2), e.g. Spiris ----
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<OAuth2Service>(c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient<SpirisClient>(c => c.Timeout = TimeSpan.FromSeconds(60));
 
 // On shared IIS hosting there is no user profile to keep these keys in, so without a key folder every
 // app-pool restart would log everyone out. A relative path is taken from the app's own folder.
@@ -107,16 +114,27 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>()
     .AddDefaultTokenProviders();
 
-builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(Policies.Staff, p => p.RequireRole(Roles.Admin, Roles.Board))
-    .AddPolicy(Policies.Admin, p => p.RequireRole(Roles.Admin))
-    .AddPolicy(Policies.Member, p => p.RequireClaim(AppClaimTypes.MemberId));
+builder.Services.AddAuthorizationBuilder().AddAppPolicies();
 
-builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+// ---- E-mail (invitations, password resets) over SMTP; section "Smtp" ----
+builder.Services.AddSingleton(config.GetSection("Smtp").Get<SmtpOptions>() ?? new());
+builder.Services.AddSingleton<SmtpEmailSender>();
+builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(sp => sp.GetRequiredService<SmtpEmailSender>());
 
 var app = builder.Build();
 
 if (await AdminCommands.TryRunAsync(app, args) is int exitCode) return exitCode;
+
+// New permission roles appear without a manual step. Harmless if the database isn't migrated yet.
+try
+{
+    using var roleScope = app.Services.CreateScope();
+    await AdminCommands.EnsureRolesAsync(roleScope.ServiceProvider);
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Could not create the permission roles at startup; run the migrate command.");
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -162,6 +180,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.MapAdditionalIdentityEndpoints();
+app.MapIntegrationEndpoints();
 
 app.Run();
 return 0;

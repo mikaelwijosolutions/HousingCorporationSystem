@@ -1,5 +1,5 @@
 @page "/admin/medlemmar/{Id:int}"
-@attribute [Authorize(Policy = Policies.Staff)]
+@attribute [Authorize(Policy = Policies.Read)]
 @inject MemberData Data
 @inject Fjallsatern.Core.Security.IFieldProtector Protector
 @inject ILogger<MemberDetail> Logger
@@ -85,7 +85,8 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        isAdmin = (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.Admin);
+        // Personnummer and bank account stay Systemadmin-only, as before.
+        isAdmin = (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.SystemAdmin);
         await using var db = await Data.OpenAsync();
         member = await db.Members.AsNoTracking()
             .Include(m => m.Ownerships).ThenInclude(o => o.Share).ThenInclude(s => s!.Weeks)

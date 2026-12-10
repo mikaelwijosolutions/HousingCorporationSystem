@@ -106,6 +106,8 @@ Settings are **not** deployed from git. They live in one file on the server, whi
    named `appsettings.Production.json` on your PC (outside the repository) and fill in:
    * `ConnectionStrings:DefaultConnection`: from step 2.
    * `Security:EncryptionKey` and `Security:LookupKey`: the same values used for the import.
+   * `Smtp:*`: a mailbox on simply.com for invitations and password resets (`websmtp.simply.com`, port 587, the mailbox's
+     address and password). While `Host` is empty, the Användare page shows the invitation link for you to send yourself.
    * `BankId:*`: leave empty until the Idura account exists (step 7). While empty, the login page shows "BankID är inte konfigurerat ännu" instead of the BankID button,
      and admins can still log in with e-mail and password.
    * `DataProtection:KeyPath`: keep `App_Data/keys`. Without it everyone is logged out whenever the app pool restarts.

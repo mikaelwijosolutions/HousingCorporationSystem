@@ -13,8 +13,8 @@ public class MemberData(AuthenticationStateProvider auth, ScopedDbContextFactory
     public static DataScope ScopeFor(ClaimsPrincipal user)
     {
         if (user.Identity?.IsAuthenticated != true) return DataScope.None;
-        if (user.IsInRole(Roles.Admin) || user.IsInRole(Roles.Board)) return DataScope.Staff;
-        return int.TryParse(user.FindFirstValue(AppClaimTypes.MemberId), out var id) ? DataScope.ForMember(id) : DataScope.None;
+        int? memberId = int.TryParse(user.FindFirstValue(AppClaimTypes.MemberId), out var id) ? id : null;
+        return Roles.ScopeFor(user.IsInRole, memberId);
     }
 
     public async Task<DataScope> GetScopeAsync()
@@ -25,4 +25,16 @@ public class MemberData(AuthenticationStateProvider auth, ScopedDbContextFactory
 
     public async Task<AppDbContext> OpenAsync(CancellationToken ct = default) =>
         await factory.CreateAsync(await GetScopeAsync(), ct);
+
+    /// <summary>
+    /// A context that only sees the signed-in user's own member data, even for staff who also own a share.
+    /// Mina sidor uses this.
+    /// </summary>
+    public async Task<AppDbContext> OpenOwnAsync(CancellationToken ct = default)
+    {
+        var user = (await auth.GetAuthenticationStateAsync()).User;
+        var scope = user.Identity?.IsAuthenticated == true && int.TryParse(user.FindFirstValue(AppClaimTypes.MemberId), out var id)
+            ? DataScope.ForMember(id) : DataScope.None;
+        return await factory.CreateAsync(scope, ct);
+    }
 }

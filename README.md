@@ -21,9 +21,35 @@ only their own shares, weeks and invoices.
 * A context without a scope sees no personal data at all (default deny). Tests in `IsolationTests.cs` check this.
 * Members log in with BankID only. On every login the personnummer from BankID is matched against the
   register (keyed HMAC lookup); the login is refused if no active member, or more than one, matches.
-* Admins log in with e-mail and password (12+ characters, lockout after 5 tries) and should turn on 2FA.
+* Staff log in with e-mail and password (12+ characters, lockout after 5 tries) and should turn on 2FA.
+  A Systemadmin invites them on **Administration > Användare**; they get an e-mail link where they choose their password.
+  An e-mail user can also be linked to a share owner, and then sees that owner's data under Mina sidor.
+  A BankID login for that owner signs in to the same account.
 * Personnummer and bank account numbers are encrypted at rest with AES-256-GCM. Admins can reveal them,
   and each reveal is logged.
+
+## Permissions
+
+Staff permissions are Identity roles and can be combined on one user:
+
+| Permission | Role | Gives |
+| --- | --- | --- |
+| Systemadmin | `SystemAdmin` | Everything, including users, permissions and revealing personnummer |
+| Skriva | `Write` | Change members, ownerships and annual fees (includes Läsa) |
+| Läsa | `Read` | See members, ownerships and invoices |
+| Rapporter | `Reports` | Reports (policy ready for the coming PDF reports) |
+| Exportera | `Export` | Exports, e.g. customers to Spiris (policy ready for the export) |
+| Integrera | `Integrate` | **Administration > Integrationer**: OAuth2 settings and connection for external systems |
+
+Läsa, Skriva, Rapporter, Exportera and Systemadmin see every member's data; Integrera alone sees none.
+The migration that added these turned the old `Admin` role into Systemadmin and `Board` into Läsa.
+
+## Integrations (Spiris)
+
+Spiris (formerly Visma eAccounting) uses OAuth2 authorization code. Register an app in the Spiris Developer Portal,
+add the redirect URI shown on the Integrationer page (`https://<site>/integrations/spiris/callback`), then save the client id
+and secret on that page and click **Anslut till Spiris**. The secret and tokens are stored AES-GCM encrypted with
+`Security:EncryptionKey`. The access token (1 hour) is refreshed automatically with the refresh token.
 
 ## Configuration
 
@@ -37,6 +63,7 @@ Keep secrets in user secrets locally and in environment variables or a secret st
 | `BankId:Authority` | Your Idura domain, e.g. `https://fjallsatern.idura.broker` |
 | `BankId:ClientId` / `BankId:ClientSecret` | From the Idura dashboard; register `https://<site>/signin-bankid` as callback |
 | `BankId:AcrValues` | `urn:grn:authn:se:bankid` (user chooses), or `...:same-device` / `...:qr` |
+| `Smtp:Host`, `Port`, `UserName`, `Password`, `From` | Mail server for invitations and password resets (simply.com: `websmtp.simply.com`, 587) |
 | `DataProtection:KeyPath` | Folder for ASP.NET data-protection keys in production, so logins survive restarts |
 
 Losing the encryption keys makes personnummer and bank accounts unreadable, so back them up separately from the database.
@@ -53,7 +80,7 @@ dotnet user-secrets set "Security:LookupKey" "$(openssl rand -base64 32)"
 
 # 2. Create the schema and the first admin
 dotnet run -- migrate
-dotnet run -- create-admin you@example.com
+dotnet run -- create-admin you@example.com   # gets Systemadmin
 
 # 3. Import the Access data (see below), then start the app
 dotnet run

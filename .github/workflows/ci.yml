@@ -12,6 +12,13 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build --configuration Release
+      # Fails if the EF model has changes that no migration covers (the deploy would refuse to migrate).
+      - name: Check migrations match the model
+        env:
+          ConnectionStrings__DefaultConnection: "server=localhost;database=design;user=design;password=design"
+        run: |
+          dotnet tool install --global dotnet-ef --version "10.*"
+          dotnet ef migrations has-pending-model-changes --project src/Fjallsatern.Core --startup-project src/Fjallsatern.Web --configuration Release --no-build
       - run: dotnet test --configuration Release --no-build
       # Same publish as the simply.com deploy, to catch problems before a release
       - run: dotnet publish src/Fjallsatern.Web/Fjallsatern.Web.csproj --configuration Release --runtime win-x86 --self-contained true --output publish
