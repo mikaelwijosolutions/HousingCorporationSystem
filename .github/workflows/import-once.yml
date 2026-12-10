@@ -1,0 +1,54 @@
+# One-off: imports the Access data (encrypted CSV export on this branch) into the STAGING database
+# and creates the first admin. Runs on push to import/staging-once only; the branch is deleted afterwards.
+name: Import Access data (staging, once)
+on:
+  push:
+    branches: ["import/staging-once"]
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Decrypt CSV export
+        env:
+          PASS: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/csv"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in import/access-csv.tgz.enc -pass env:PASS | tar xz -C "$RUNNER_TEMP/csv"
+          ls "$RUNNER_TEMP/csv"
+      - name: Check secrets
+        env:
+          A: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+          B: ${{ secrets.STAGING_LOOKUP_KEY }}
+          C: ${{ secrets.ADMIN_PASSWORD }}
+          D: ${{ secrets.DB_CONNECTION_STAGING }}
+        run: |
+          [ -n "$A" ] && [ -n "$B" ] && [ -n "$C" ] && [ -n "$D" ] || { echo "::error::Set STAGING_ENCRYPTION_KEY, STAGING_LOOKUP_KEY, ADMIN_PASSWORD and DB_CONNECTION_STAGING"; exit 1; }
+      - name: Migrate
+        env:
+          ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION_STAGING }}
+          Security__EncryptionKey: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+          Security__LookupKey: ${{ secrets.STAGING_LOOKUP_KEY }}
+        run: dotnet run --project src/Fjallsatern.Web -c Release --no-launch-profile -- migrate
+      - name: Import
+        env:
+          DBCS: ${{ secrets.DB_CONNECTION_STAGING }}
+          FJS_ENCRYPTION_KEY: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+          FJS_LOOKUP_KEY: ${{ secrets.STAGING_LOOKUP_KEY }}
+        run: dotnet run --project tools/Fjallsatern.Import -c Release -- "$RUNNER_TEMP/csv" "$DBCS"
+      - name: Create first admin
+        env:
+          ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION_STAGING }}
+          Security__EncryptionKey: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+          Security__LookupKey: ${{ secrets.STAGING_LOOKUP_KEY }}
+          FJS_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: dotnet run --project src/Fjallsatern.Web -c Release --no-launch-profile -- create-admin mikael@wijosolutions.se
+      - name: Remove CSV
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/csv"
