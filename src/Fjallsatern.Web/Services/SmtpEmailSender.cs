@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Mail;
 using System.Text.Encodings.Web;
 using Fjallsatern.Core.Data;
+using Fjallsatern.Core.Integrations;
 using Microsoft.AspNetCore.Identity;
 
 namespace Fjallsatern.Web.Services;
@@ -22,14 +23,26 @@ public class SmtpOptions
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(From);
 }
 
-/// <summary>Sends the app's e-mail (invitations, password resets) over SMTP.</summary>
-public class SmtpEmailSender(SmtpOptions options, ILogger<SmtpEmailSender> logger) : IEmailSender<ApplicationUser>
+/// <summary>
+/// Sends the app's e-mail (invitations, password resets). With "GraphMail" set it goes through Microsoft Graph
+/// (Microsoft 365) as Smtp:From; otherwise over SMTP.
+/// </summary>
+
+public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, ILogger<SmtpEmailSender> logger) : IEmailSender<ApplicationUser>
 {
-    public bool IsConfigured => options.IsConfigured;
+    private bool UseGraph => graph.IsConfigured && !string.IsNullOrWhiteSpace(options.From);
+
+    public bool IsConfigured => UseGraph || options.IsConfigured;
 
     public async Task SendAsync(string to, string subject, string html)
     {
-        if (!options.IsConfigured) throw new InvalidOperationException("E-post är inte inställd (Smtp i konfigurationen).");
+        if (UseGraph)
+        {
+            await graph.SendAsync(options.From, options.FromName, to, subject, html);
+            logger.LogInformation("Sent e-mail '{Subject}' to {To} via Microsoft Graph", subject, to);
+            return;
+        }
+        if (!options.IsConfigured) throw new InvalidOperationException("E-post är inte inställd (Smtp eller GraphMail i konfigurationen).");
         using var msg = new MailMessage
         {
             From = new MailAddress(options.From, options.FromName),
@@ -67,8 +80,8 @@ public class SmtpEmailSender(SmtpOptions options, ILogger<SmtpEmailSender> logge
     // Identity's own mails (forgot password etc.) are skipped with a warning when SMTP isn't set up, as before.
     private Task SendOrSkipAsync(string to, string subject, string html)
     {
-        if (options.IsConfigured) return SendAsync(to, subject, html);
-        logger.LogWarning("SMTP is not configured; did not send '{Subject}' to {To}", subject, to);
+        if (IsConfigured) return SendAsync(to, subject, html);
+        logger.LogWarning("E-mail is not configured; did not send '{Subject}' to {To}", subject, to);
         return Task.CompletedTask;
     }
 

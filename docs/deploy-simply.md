@@ -106,8 +106,11 @@ Settings are **not** deployed from git. They live in one file on the server, whi
    named `appsettings.Production.json` on your PC (outside the repository) and fill in:
    * `ConnectionStrings:DefaultConnection`: from step 2.
    * `Security:EncryptionKey` and `Security:LookupKey`: the same values used for the import.
-   * `Smtp:*`: a mailbox on simply.com for invitations and password resets (`websmtp.simply.com`, port 587, the mailbox's
-     address and password). While `Host` is empty, the Användare page shows the invitation link for you to send yourself.
+   * E-mail for invitations and password resets, either way (while neither is set, the Användare page shows
+     the invitation link for you to send yourself):
+     * **Microsoft 365 (wijosolutions.se)**: `GraphMail:TenantId/ClientId/ClientSecret` plus `Smtp:From` /
+       `Smtp:FromName`, with `Smtp:Host` empty. See "E-mail through Microsoft 365" below.
+     * **SMTP**: `Smtp:Host/Port/UserName/Password/From`, e.g. `websmtp.simply.com`, port 587, for a mailbox hosted at simply.com.
    * `BankId:*`: leave empty until the Idura account exists (step 7). While empty, the login page shows "BankID är inte konfigurerat ännu" instead of the BankID button,
      and admins can still log in with e-mail and password.
    * `DataProtection:KeyPath`: keep `App_Data/keys`. Without it everyone is logged out whenever the app pool restarts.
@@ -178,6 +181,26 @@ and stores it in `Simply.pubxml.user`, which git ignores.
 3. If you see "HTTP Error 500.30" or 503: check `appsettings.Production.json` (a typo in JSON stops the app),
    then restart the app pool in the control panel. For details, temporarily set `stdoutLogEnabled="true"` in the
    deployed `web.config`, reload the page, read `logs\stdout_*.log` by FTP, and turn it off again.
+
+## E-mail through Microsoft 365
+
+Microsoft is turning off SMTP basic authentication in Exchange Online by default from the end of December 2026,
+so the app sends through Microsoft Graph with an app registration instead.
+
+1. Microsoft 365 admin center: create a **shared mailbox** `noreply@wijosolutions.se` (no licence needed).
+2. [Entra admin center](https://entra.microsoft.com) > **App registrations > New registration**, name e.g.
+   "Fjällsätern HCS e-post", single tenant, no redirect URI. Note the **Application (client) ID**.
+3. **Certificates & secrets > New client secret** (e.g. 24 months). Copy the **Value** at once.
+4. **API permissions > Add a permission > Microsoft Graph > Application permissions > Mail.Send**, then
+   **Grant admin consent**.
+5. Recommended: limit the app to that one mailbox, so it can't send as anyone else
+   ([RBAC for Applications in Exchange Online](https://learn.microsoft.com/exchange/permissions-exo/application-rbac)).
+6. In `appsettings.Production.json` / `appsettings.Staging.json`:
+   ```json
+   "Smtp": { "From": "noreply@wijosolutions.se", "FromName": "Fjällsätern" },
+   "GraphMail": { "TenantId": "wijosolutions.se", "ClientId": "<client id>", "ClientSecret": "<secret value>" }
+   ```
+   Then restart the app pool. Put a reminder in the calendar to renew the secret before it expires.
 
 ## 7. BankID through Idura (when the account exists)
 

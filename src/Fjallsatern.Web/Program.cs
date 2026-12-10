@@ -116,8 +116,10 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 
 builder.Services.AddAuthorizationBuilder().AddAppPolicies();
 
-// ---- E-mail (invitations, password resets) over SMTP; section "Smtp" ----
+// ---- E-mail (invitations, password resets): Microsoft 365 via Graph ("GraphMail") or SMTP ("Smtp") ----
 builder.Services.AddSingleton(config.GetSection("Smtp").Get<SmtpOptions>() ?? new());
+builder.Services.AddSingleton(config.GetSection("GraphMail").Get<GraphMailOptions>() ?? new());
+builder.Services.AddHttpClient<GraphMailClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<SmtpEmailSender>();
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>>(sp => sp.GetRequiredService<SmtpEmailSender>());
 
