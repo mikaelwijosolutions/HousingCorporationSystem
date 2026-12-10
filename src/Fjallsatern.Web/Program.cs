@@ -14,12 +14,14 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using MudBlazor.Services;
 
+SwedishCulture.ApplyAsDefault();
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddMudServices();
+builder.Services.AddTransient<MudBlazor.MudLocalizer, SwedishMudLocalizer>();
 
 // ---- Database (MySQL) ----
 var connectionString = config.GetConnectionString("DefaultConnection")
@@ -173,6 +175,14 @@ if (Directory.Exists(wellKnown))
 }
 
 app.UseHttpsRedirection();
+// Swedish only: dates yyyy-MM-dd and Swedish texts regardless of the browser's language.
+app.UseRequestLocalization(new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new Microsoft.AspNetCore.Localization.RequestCulture(SwedishCulture.Culture),
+    SupportedCultures = [SwedishCulture.Culture],
+    SupportedUICultures = [SwedishCulture.Culture],
+    RequestCultureProviders = [],
+});
 
 app.Use(async (ctx, next) =>
 {
