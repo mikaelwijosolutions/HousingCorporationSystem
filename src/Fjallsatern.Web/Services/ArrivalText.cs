@@ -30,6 +30,31 @@ public static class ArrivalText
         _ => "Övrigt",
     };
 
+    /// <summary>Short summary of an arrival form, e.g. "4 pers. · ABC123 · husdjur · 2 linneset · 1 kartong ved".</summary>
+    public static string Details(ArrivalNotice? n)
+    {
+        if (n is null || n.Status != ArrivalStatus.Coming) return "";
+        var parts = new List<string>();
+        if (n.GuestName is not null) parts.Add(n.GuestName);
+        if (n.Guests is not null) parts.Add($"{n.Guests} pers.");
+        if (n.CarRegistration is not null) parts.Add(n.CarRegistration);
+        if (n.Pets == true) parts.Add("husdjur");
+        if (n.LinenSets > 0) parts.Add($"{n.LinenSets} linneset");
+        if (n.FirewoodCartons > 0) parts.Add($"{n.FirewoodCartons} {(n.FirewoodCartons == 1 ? "kartong" : "kartonger")} ved");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>What was not done at check-out, or "" if everything was ticked.</summary>
+    public static string CheckOutMissing(CheckOutReport c)
+    {
+        var missing = new List<string>();
+        if (!c.KeyReturned) missing.Add("nyckel");
+        if (!c.FireplaceCleaned) missing.Add("öppna spisen");
+        if (!c.EverythingPaid) missing.Add("betalning");
+        if (!c.FinalCleaningDone) missing.Add("slutstädning");
+        return missing.Count == 0 ? "" : "Ej klart: " + string.Join(", ", missing);
+    }
+
     public static string WeekDates(int year, int week)
     {
         var (start, end) = Fjallsatern.Core.Services.ArrivalService.DatesOf(year, week);

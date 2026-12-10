@@ -122,4 +122,78 @@ public class ArrivalTests
         await using var db = await t.Factory.CreateAsync(DataScope.None);
         Assert.Empty(await db.ArrivalNotices.ToListAsync());
     }
+
+    private static ArrivalDetails Form(int guests = 4) =>
+        new(" Carl C ", "carl@example.com", "070-1", guests, "abc123", true, 2, 1, "Kommer sent");
+
+    [Fact]
+    public async Task Arrival_form_marks_coming_and_keeps_details()
+    {
+        using var t = new TestDb();
+        var (anna50, _, _) = await SeedWeeksAsync(t);
+        var svc = new ArrivalService();
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            await svc.SetAsync(m, anna50, 2026, ArrivalStatus.NotComing, null, "Anna A", Today);
+            await svc.RegisterArrivalAsync(m, anna50, 2026, Form(), "Anna A", Today);
+        }
+
+        await using var db = await t.Factory.CreateAsync(DataScope.Staff);
+        var row = (await svc.GetWeekAsync(db, 2026, 50))[0];
+        Assert.Equal(ArrivalStatus.Coming, row.Status);
+        Assert.Equal("Kommer sent", row.Note);
+        var n = row.Notice!;
+        Assert.Equal(("Carl C", 4, "ABC123", true, 2, 1), (n.GuestName, n.Guests!.Value, n.CarRegistration, n.Pets!.Value, n.LinenSets, n.FirewoodCartons));
+        Assert.Equal(t.AnnaId, n.UpdatedByMemberId);
+
+        // A later plain answer from staff keeps the form details.
+        await svc.SetAsync(db, anna50, 2026, ArrivalStatus.Coming, "Ringt", "admin", Today);
+        Assert.Equal("Carl C", (await svc.GetWeekAsync(db, 2026, 50))[0].Notice!.GuestName);
+    }
+
+    [Fact]
+    public async Task Arrival_form_checks_owner_dates_and_numbers()
+    {
+        using var t = new TestDb();
+        var (anna50, bertil50, _) = await SeedWeeksAsync(t);
+        var svc = new ArrivalService();
+        await using var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.RegisterArrivalAsync(m, bertil50, 2026, Form(), "Anna A", Today));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RegisterArrivalAsync(m, anna50, 2026, Form(), "Anna A", new DateOnly(2026, 12, 14)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.RegisterArrivalAsync(m, anna50, 2026, Form(guests: 0), "Anna A", Today));
+    }
+
+    [Fact]
+    public async Task Check_out_only_around_the_week_and_only_own_weeks()
+    {
+        using var t = new TestDb();
+        var (anna50, bertil50, bertil2) = await SeedWeeksAsync(t);
+        var svc = new ArrivalService();
+        var done = new CheckOutDetails(true, true, false, true, "Trasig lampa", "Bertil B", null, null);
+
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.BertilId)))
+        {
+            // Week 50 is on now; week 2 of 2026 ended long ago and week 2 of 2027 is far off.
+            var weeks = await svc.GetMyCheckOutWeeksAsync(m, Today);
+            Assert.Equal([(bertil50, 2026)], weeks.Select(w => (w.ShareWeekId, w.Year)));
+            // Two weeks after the end is still fine, not after that.
+            Assert.Single(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 27)));
+            Assert.Empty(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 28)));
+
+            await svc.CheckOutAsync(m, bertil50, 2026, done, "Bertil B", Today);
+            await svc.CheckOutAsync(m, bertil50, 2026, done with { EverythingPaid = true }, "Bertil B", Today);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.CheckOutAsync(m, bertil2, 2026, done, "Bertil B", Today));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.CheckOutAsync(m, anna50, 2026, done, "Bertil B", Today));
+            Assert.True((await svc.GetMyCheckOutWeeksAsync(m, Today))[0].CheckOut!.EverythingPaid);
+        }
+
+        await using (var a = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+            Assert.Empty(await a.CheckOutReports.ToListAsync());
+
+        await using var db = await t.Factory.CreateAsync(DataScope.Staff);
+        var rows = await svc.GetWeekAsync(db, 2026, 50);
+        Assert.Null(rows[0].CheckOut);
+        Assert.Equal("Trasig lampa", rows[1].CheckOut!.Message);
+        Assert.Single(await db.CheckOutReports.ToListAsync());
+    }
 }

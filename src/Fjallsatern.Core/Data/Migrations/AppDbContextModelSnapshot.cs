@@ -96,9 +96,37 @@ namespace Fjallsatern.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
+                    b.Property<string>("CarRegistration")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int>("FirewoodCartons")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GuestName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int?>("Guests")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LinenSets")
+                        .HasColumnType("int");
+
                     b.Property<string>("Note")
-                        .HasMaxLength(200)
-                        .HasColumnType("varchar(200)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<bool?>("Pets")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<int>("ShareId")
                         .HasColumnType("int");
@@ -134,6 +162,73 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.HasIndex("Year", "ShareId");
 
                     b.ToTable("ArrivalNotices", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.CheckOutReport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<bool>("EverythingPaid")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("FinalCleaningDone")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("FireplaceCleaned")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("GuestName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<bool>("KeyReturned")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int>("ShareId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareWeekId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SubmittedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("SubmittedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int?>("SubmittedByMemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShareId");
+
+                    b.HasIndex("SubmittedByMemberId");
+
+                    b.HasIndex("ShareWeekId", "Year")
+                        .IsUnique();
+
+                    b.HasIndex("Year", "ShareId");
+
+                    b.ToTable("CheckOutReports", (string)null);
                 });
 
             modelBuilder.Entity("Fjallsatern.Core.Domain.Contact", b =>
@@ -704,6 +799,28 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.HasOne("Fjallsatern.Core.Domain.Member", null)
                         .WithMany()
                         .HasForeignKey("UpdatedByMemberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ShareWeek");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.CheckOutReport", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.Share", null)
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.ShareWeek", "ShareWeek")
+                        .WithMany()
+                        .HasForeignKey("ShareWeekId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.Member", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByMemberId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("ShareWeek");

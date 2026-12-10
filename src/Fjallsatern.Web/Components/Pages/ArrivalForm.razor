@@ -1,0 +1,206 @@
+@page "/ankomstanmalan"
+@attribute [Authorize(Policy = Policies.Member)]
+@inject MemberData Data
+@inject ArrivalService Arrivals
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider Auth
+@inject StayOptions Prices
+
+<PageTitle>Ankomstanmälan</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Ankomstanmälan</MudText>
+<MudText Class="mb-6" Style="max-width: 46rem; color: var(--mud-palette-text-secondary)">
+    Anmäl ankomst innan ni åker upp till Fjällsätern. Utan ankomstanmälan får ni ingen nyckel till huset,
+    och värmen slås bara på i hus där ankomsten är anmäld.
+</MudText>
+
+@if (weeks is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (weeks.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Du har inga kommande veckor registrerade. Kontakta föreningen om det inte stämmer.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-5">
+                <MudForm @ref="form" ReadOnly="!canEdit">
+                    <MudSelect T="string" Value="selectedKey" ValueChanged="SelectWeek" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4">
+                        @foreach (var w in weeks)
+                        {
+                            <MudSelectItem T="string" Value="@Key(w)">Vecka @w.WeekNumber, @w.Year · hus @w.House (@ArrivalText.WeekDates(w.Year, w.WeekNumber))</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    @if (Selected?.Notice?.UpdatedAtUtc is { } updated && Selected.Status == ArrivalStatus.Coming)
+                    {
+                        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
+                            Ankomst anmäld @ArrivalText.Stockholm(updated) av @Selected.UpdatedBy. Du kan ändra och skicka igen.
+                        </MudAlert>
+                    }
+                    else if (Selected?.Status == ArrivalStatus.NotComing)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                            Veckan är markerad som ”Kommer inte”. Skickar du anmälan ändras det till ”Kommer”.
+                        </MudAlert>
+                    }
+
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Vem kommer</MudText>
+                    <MudGrid Spacing="2" Class="mb-3">
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.GuestName" Label="Namn" Required="true" RequiredError="Ange namn" MaxLength="120" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudNumericField @bind-Value="model.Guests" Label="Antal boende i huset" Min="1" Max="30" Required="true" RequiredError="Ange antal" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.ContactPhone" Label="Telefonnummer" Required="true" RequiredError="Ange telefonnummer" MaxLength="30" InputType="InputType.Telephone" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.ContactEmail" Label="E-post" MaxLength="100" InputType="InputType.Email"
+                                          Validation="@(new Func<string?, string?>(ValidateEmail))" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="model.CarRegistration" Label="Registreringsnummer" HelperText="Bilens registreringsnummer, flera separeras med komma" MaxLength="40" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="bool?" @bind-Value="model.Pets" Label="Medföljer husdjur" Required="true" RequiredError="Välj ja eller nej">
+                                <MudSelectItem T="bool?" Value="true">Ja</MudSelectItem>
+                                <MudSelectItem T="bool?" Value="false">Nej</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudText Typo="Typo.subtitle2" Class="mb-1 mt-2">Beställning</MudText>
+                    <MudGrid Spacing="2" Class="mb-3">
+                        <MudItem xs="12" sm="6">
+                            <MudNumericField @bind-Value="model.LinenSets" Label="Linneset, antal" Min="0" Max="30"
+                                             HelperText="@($"{Prices.LinenSetPrice} kr/set: lakan, örngott och handdukar. Lämnas tillbaka i receptionen.")" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudNumericField @bind-Value="model.FirewoodCartons" Label="Ved, antal kartonger" Min="0" Max="30"
+                                             HelperText="@($"{Prices.FirewoodCartonPrice} kr/kartong. Hämtas vid servicehuset vid incheckning.")" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudTextField @bind-Value="model.Message" Label="Meddelande" Lines="3" MaxLength="1000" Variant="Variant.Outlined"
+                                  Placeholder="t.ex. ankomsttid eller annat föreningen behöver veta" />
+                </MudForm>
+
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-5" Spacing="3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="saving || !canEdit || Selected is null"
+                               StartIcon="@Icons.Material.Filled.Send">Skicka ankomstanmälan</MudButton>
+                    @if (Cost > 0)
+                    {
+                        <MudText Typo="Typo.body2">Att betala för beställningen: <b>@Cost.ToString("N0") kr</b></MudText>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-5" Elevation="0" Style="border: 1px solid var(--mud-palette-lines-default)">
+                <MudText Typo="Typo.h6" GutterBottom="true">Bra att veta</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">Kommer ni inte att använda veckan? Markera ”Vi kommer inte” under <MudLink Href="mina-sidor">Mina sidor</MudLink>.</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">Ni kan ändra anmälan tills veckan är slut.</MudText>
+                <MudText Typo="Typo.body2">När ni åker hem gör ni <MudLink Href="utcheckning">utcheckning</MudLink>.</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "vecka")] public int? ShareWeekParam { get; set; }
+    [SupplyParameterFromQuery(Name = "ar")] public int? YearParam { get; set; }
+
+    private sealed class FormModel
+    {
+        public string? GuestName { get; set; }
+        public string? ContactEmail { get; set; }
+        public string? ContactPhone { get; set; }
+        public int? Guests { get; set; }
+        public string? CarRegistration { get; set; }
+        public bool? Pets { get; set; }
+        public int LinenSets { get; set; }
+        public int FirewoodCartons { get; set; }
+        public string? Message { get; set; }
+    }
+
+    private List<MyWeek>? weeks;
+    private string? selectedKey;
+    private FormModel model = new();
+    private MudForm? form;
+    private Member? member;
+    private bool saving;
+    private bool canEdit;
+
+    private MyWeek? Selected => weeks?.FirstOrDefault(w => Key(w) == selectedKey);
+    private int Cost => model.LinenSets * Prices.LinenSetPrice + model.FirewoodCartons * Prices.FirewoodCartonPrice;
+    private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        canEdit = Roles.CanEditOwn((await Auth.GetAuthenticationStateAsync()).User.IsInRole);
+        await LoadAsync();
+        var wanted = weeks!.FirstOrDefault(w => w.ShareWeekId == ShareWeekParam && (YearParam is null || w.Year == YearParam))
+                     ?? weeks!.FirstOrDefault(w => w.Status == ArrivalStatus.NotAnswered)
+                     ?? weeks!.FirstOrDefault();
+        if (wanted is not null) SelectWeek(Key(wanted));
+    }
+
+    private async Task LoadAsync()
+    {
+        // Member-scoped context: only the signed-in member's own weeks and answers.
+        await using var db = await Data.OpenOwnAsync();
+        member ??= await db.Members.AsNoTracking().SingleOrDefaultAsync();
+        weeks = await Arrivals.GetMyWeeksAsync(db, ArrivalText.Today());
+    }
+
+    private void SelectWeek(string key)
+    {
+        selectedKey = key;
+        var n = Selected?.Notice;
+        model = n is not null && n.Status == ArrivalStatus.Coming
+            ? new FormModel
+            {
+                GuestName = n.GuestName, ContactEmail = n.ContactEmail, ContactPhone = n.ContactPhone, Guests = n.Guests,
+                CarRegistration = n.CarRegistration, Pets = n.Pets, LinenSets = n.LinenSets, FirewoodCartons = n.FirewoodCartons,
+                Message = n.Note,
+            }
+            : new FormModel { Message = n?.Note };
+        model.GuestName ??= member?.FullName;
+        model.ContactEmail ??= member?.Email;
+        model.ContactPhone ??= member?.MobilePhone ?? member?.Phone;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!canEdit || Selected is not { } week) return;
+        await form!.ValidateAsync();
+        if (!form.IsValid) return;
+        saving = true;
+        try
+        {
+            await using var db = await Data.OpenOwnAsync();
+            await Arrivals.RegisterArrivalAsync(db, week.ShareWeekId, week.Year,
+                new ArrivalDetails(model.GuestName, model.ContactEmail, model.ContactPhone, model.Guests, model.CarRegistration,
+                                   model.Pets, model.LinenSets, model.FirewoodCartons, model.Message),
+                member?.FullName ?? "Medlem", ArrivalText.Today());
+            var key = selectedKey!;
+            await LoadAsync();
+            SelectWeek(key);
+            Snackbar.Add($"Tack! Ankomsten till hus {week.House} vecka {week.WeekNumber} är anmäld.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { saving = false; }
+    }
+
+    private static string? ValidateEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
+            ? null : "Ogiltig e-postadress";
+}
