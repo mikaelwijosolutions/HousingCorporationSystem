@@ -303,6 +303,7 @@ else
         </MudItem>
     </MudGrid>
     <MemberTransfers MemberId="member.Id" />
+    <MemberChangeLog MemberId="member.Id" @key="logVersion" />
 }
 
 @code {
@@ -310,6 +311,7 @@ else
 
     private Member? member;
     private bool loaded;
+    private int logVersion;
     private bool isAdmin;
     private bool canWrite;
     private IReadOnlySet<string> grantable = new HashSet<string>();
@@ -424,6 +426,7 @@ else
             bankAccount = isAdmin ? Protector.DecryptForDisplay(member.BankAccountEncrypted) : null;
             await AuditAsync("viewed");
         }
+        logVersion++;
         loaded = true;
     }
 

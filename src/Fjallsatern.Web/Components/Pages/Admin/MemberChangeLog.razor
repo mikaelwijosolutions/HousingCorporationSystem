@@ -1,0 +1,29 @@
+@* Change log for one member, on the member page. Loads itself. Administrators only (the page requires it). *@
+@inject MemberData Data
+
+<MudPaper Class="pa-4 mt-4">
+    <MudText Typo="Typo.h6">Ändringslogg</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2 mud-text-secondary">
+        Vem som har ändrat medlemmens uppgifter och när. Personnummer och kontonummer visas bara som ändrade.
+    </MudText>
+    @if (rows.Count == 0)
+    {
+        <MudText Typo="Typo.body2">Inga ändringar loggade ännu.</MudText>
+    }
+    else
+    {
+        <MemberChangeTable Rows="rows" />
+    }
+</MudPaper>
+
+@code {
+    [Parameter] public int MemberId { get; set; }
+    private List<MemberChange> rows = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await db.MemberChanges.AsNoTracking().Where(c => c.MemberId == MemberId)
+            .OrderByDescending(c => c.AtUtc).ThenByDescending(c => c.Id).Take(1000).ToListAsync();
+    }
+}

@@ -1,0 +1,29 @@
+@* Shows whether the association has received (ticked off) an arrival answer. *@
+@if (Notice is { } n && n.Status != ArrivalStatus.NotAnswered)
+{
+    if (n.SeenAtUtc is { } seen)
+    {
+        <MudTooltip Text="@($"Föreningen tog emot beskedet {ArrivalText.Stockholm(seen)}{(ShowWho && n.SeenBy is not null ? $" ({n.SeenBy})" : "")}")">
+            <span class="fs-receipt fs-receipt-ok">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" Color="Color.Success" />
+                Mottagen
+            </span>
+        </MudTooltip>
+    }
+    else
+    {
+        <MudTooltip Text="Föreningen har inte bockat av beskedet ännu">
+            <span class="fs-receipt fs-receipt-wait">
+                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                @(ShowWho ? "Ej sedd" : "Skickad, väntar på föreningen")
+            </span>
+        </MudTooltip>
+    }
+}
+
+@code {
+    [Parameter] public ArrivalNotice? Notice { get; set; }
+
+    /// <summary>For administrators: show who ticked it off, and "Ej sedd" instead of the member's wording.</summary>
+    [Parameter] public bool ShowWho { get; set; }
+}

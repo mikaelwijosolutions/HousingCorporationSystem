@@ -12,6 +12,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     /// </summary>
     public DataScope Scope { get; internal set; } = DataScope.None;
 
+    /// <summary>
+    /// The login using this context (e-mail or BankID name), written to the member change log. Null for the
+    /// system itself: imports, BankID matching and the like.
+    /// </summary>
+    public string? Actor { get; set; }
+
     // Exposed as properties so EF parameterises them per instance in the query filters.
     private bool ScopeIsStaff => Scope.IsStaff;
     private int? ScopeMemberId => Scope.MemberId;
@@ -31,6 +37,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<ArrivalNotice> ArrivalNotices => Set<ArrivalNotice>();
     public DbSet<CheckOutReport> CheckOutReports => Set<CheckOutReport>();
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -43,6 +51,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
 
     private sealed class DateOnlyConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateOnly, DateTime>(
         d => d.ToDateTime(TimeOnly.MinValue), dt => DateOnly.FromDateTime(dt));
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var audit = MemberAudit.Collect(this);
+        var n = base.SaveChanges(acceptAllChangesOnSuccess);
+        if (audit.AddCreated(this)) base.SaveChanges(acceptAllChangesOnSuccess);
+        return n;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken ct = default)
+    {
+        var audit = MemberAudit.Collect(this);
+        var n = await base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
+        // New members get their id on the first save, so their "created" row is written right after.
+        if (audit.AddCreated(this)) await base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
+        return n;
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -221,6 +246,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(n => n.ContactEmail).HasMaxLength(100);
             e.Property(n => n.ContactPhone).HasMaxLength(30);
             e.Property(n => n.CarRegistration).HasMaxLength(40);
+            e.Property(n => n.SeenBy).HasMaxLength(256);
             // A member sees the answers for shares they own (co-owners share one answer per week).
             e.HasQueryFilter(n => ScopeIsStaff
                 || Set<Ownership>().Any(o => o.ShareId == n.ShareId && o.MemberId == ScopeMemberId
@@ -244,6 +270,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasQueryFilter(r => ScopeIsStaff
                 || Set<Ownership>().Any(o => o.ShareId == r.ShareId && o.MemberId == ScopeMemberId
                                              && o.Category != OwnerCategory.Excluded));
+        });
+
+        b.Entity<AppSetting>(e =>
+        {
+            // Not member data, so no query filter; only the settings page (administrators) changes it.
+            e.ToTable("AppSettings");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(100);
+            e.Property(x => x.Value).HasMaxLength(2000);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        b.Entity<MemberChange>(e =>
+        {
+            // Audit log: no foreign keys, so it survives later changes; staff only.
+            e.ToTable("MemberChanges");
+            e.HasIndex(x => new { x.MemberId, x.AtUtc });
+            e.Property(x => x.MemberName).HasMaxLength(130);
+            e.Property(x => x.Field).HasMaxLength(60);
+            e.Property(x => x.OldValue).HasMaxLength(300);
+            e.Property(x => x.NewValue).HasMaxLength(300);
+            e.Property(x => x.Actor).HasMaxLength(256);
+            e.HasQueryFilter(x => ScopeIsStaff);
         });
 
         b.Entity<IntegrationConnection>(e =>

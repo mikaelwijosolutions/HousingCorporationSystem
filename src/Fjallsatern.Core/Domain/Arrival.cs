@@ -54,6 +54,13 @@ public class ArrivalNotice
 
     /// <summary>Set when a member answered themselves; null when staff registered it.</summary>
     public int? UpdatedByMemberId { get; set; }
+
+    /// <summary>
+    /// When an administrator ticked it off in the arrival inbox. Cleared every time a member sends or changes
+    /// their answer, so it shows up again; set straight away when staff registered it themselves.
+    /// </summary>
+    public DateTime? SeenAtUtc { get; set; }
+    public string? SeenBy { get; set; }
 }
 
 /// <summary>

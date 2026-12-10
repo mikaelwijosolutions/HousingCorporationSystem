@@ -4,6 +4,7 @@
 @inject ArrivalService Arrivals
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider Auth
+@inject ArrivalNotifier Notifier
 
 <PageTitle>Utcheckning</PageTitle>
 
@@ -168,6 +169,7 @@ else
                 new CheckOutDetails(model.KeyReturned, model.FireplaceCleaned, model.EverythingPaid, model.FinalCleaningDone,
                                     model.Message, model.GuestName, model.ContactEmail, model.ContactPhone),
                 member?.FullName ?? "Medlem", ArrivalText.Today());
+            await Notifier.CheckOutAsync(week.ShareWeekId, week.Year);
             var key = selectedKey!;
             await LoadAsync();
             SelectWeek(key);

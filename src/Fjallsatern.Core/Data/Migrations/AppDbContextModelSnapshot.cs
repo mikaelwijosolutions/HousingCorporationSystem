@@ -90,6 +90,28 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("Fjallsatern.Core.Domain.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings", (string)null);
+                });
+
             modelBuilder.Entity("Fjallsatern.Core.Domain.ArrivalNotice", b =>
                 {
                     b.Property<int>("Id")
@@ -127,6 +149,13 @@ namespace Fjallsatern.Core.Data.Migrations
 
                     b.Property<bool?>("Pets")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("SeenAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("SeenBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
 
                     b.Property<int>("ShareId")
                         .HasColumnType("int");
@@ -507,6 +536,46 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.HasIndex("PersonalNumberLookup");
 
                     b.ToTable("Members", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.MemberChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Actor")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MemberName")
+                        .HasMaxLength(130)
+                        .HasColumnType("varchar(130)");
+
+                    b.Property<string>("NewValue")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)");
+
+                    b.Property<string>("OldValue")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "AtUtc");
+
+                    b.ToTable("MemberChanges", (string)null);
                 });
 
             modelBuilder.Entity("Fjallsatern.Core.Domain.Ownership", b =>

@@ -111,7 +111,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         var result = await um.CreateAsync(user);
         if (!result.Succeeded) return new(result, false, null);
         if (wanted.Count > 0) result = await um.AddToRolesAsync(user, wanted);
-        if (result.Succeeded && memberId is not null) result = await LinkCoreAsync(um, db, user, memberId);
+        if (result.Succeeded && memberId is not null) result = await LinkCoreAsync(um, db, user, memberId, me.Name);
         if (!result.Succeeded) return new(result, false, null);
         logger.LogInformation("Audit: {Admin} invited {User} with permissions {Roles}, member {MemberId}", me.Name, email, string.Join(",", wanted), memberId);
         return await SendInviteAsync(um, db, user, baseUri);
@@ -143,7 +143,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         if (user.MemberId == memberId) return IdentityResult.Success;
         if (memberId is null && user.Email is null)
             return Fail("Kontot skapades med BankID och har ingen e-post. Det kan inte kopplas loss, spärra det i stället.");
-        var result = await LinkCoreAsync(um, db, user, memberId);
+        var result = await LinkCoreAsync(um, db, user, memberId, me.Name);
         logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me.Name, user.Email, memberId);
         return result;
     }
@@ -167,8 +167,10 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     /// Links the user to the member (or unlinks with null). If the member already has a BankID-only login, that
     /// login account is removed, so the member's next BankID login signs in to this user instead.
     /// </summary>
-    private async Task<IdentityResult> LinkCoreAsync(UserManager<ApplicationUser> um, AppDbContext db, ApplicationUser user, int? memberId)
+    private async Task<IdentityResult> LinkCoreAsync(UserManager<ApplicationUser> um, AppDbContext db, ApplicationUser user, int? memberId,
+                                                     string actor)
     {
+        var previous = user.MemberId;
         if (memberId is int mid)
         {
             if (await LinkBlockerAsync(um, db, mid, user.Id) is { } blocker) return Fail(blocker);
@@ -191,7 +193,33 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             if (memberId is null && isMember) result = await um.RemoveFromRoleAsync(user, Roles.Member);
         }
         if (result.Succeeded) await um.UpdateSecurityStampAsync(user);
+        if (result.Succeeded) await LogLoginChangeAsync(db, user, previous, memberId, actor);
         return result;
+    }
+
+    /// <summary>Notes in the member change log that a login was linked to or unlinked from the member.</summary>
+    private async Task LogLoginChangeAsync(AppDbContext db, ApplicationUser user, int? from, int? to, string actor)
+    {
+        if (from == to) return;
+        var login = user.Email ?? user.UserName;
+        var ids = new[] { from, to }.OfType<int>().ToList();
+        var names = await db.Members.IgnoreQueryFilters().Where(m => ids.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, m => (m.FirstName + " " + m.LastName).Trim());
+        var now = DateTime.UtcNow;
+        if (from is int f)
+            db.MemberChanges.Add(new Fjallsatern.Core.Domain.MemberChange
+            {
+                MemberId = f, MemberName = names.GetValueOrDefault(f), Field = "Inloggning",
+                OldValue = login, NewValue = "Bortkopplad", Actor = actor, AtUtc = now,
+            });
+        if (to is int t)
+            db.MemberChanges.Add(new Fjallsatern.Core.Domain.MemberChange
+            {
+                MemberId = t, MemberName = names.GetValueOrDefault(t), Field = "Inloggning",
+                NewValue = $"Kopplad till {login}", Actor = actor, AtUtc = now,
+            });
+        try { await db.SaveChangesAsync(); }
+        catch (Exception ex) { logger.LogWarning(ex, "Could not write the member change log for user {User}", login); }
     }
 
     private async Task<InviteResult> SendInviteAsync(UserManager<ApplicationUser> um, AppDbContext db, ApplicationUser user, string baseUri)
