@@ -89,7 +89,7 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         .GroupBy(l => l.ShareId).ToDictionary(g => g.Key, g => g.First());
 
     public async Task<MarketResult> CreateListingAsync(int memberId, int shareId, ListingKind kind, string? priceText, string? description,
-                                                       CancellationToken ct = default)
+                                                       ShareActor? actor = null, CancellationToken ct = default)
     {
         var errors = new List<string>();
         Check(errors, "Pris", priceText, 60);
@@ -101,18 +101,22 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         if (await db.ShareListings.AnyAsync(l => l.ShareId == shareId && Live.Contains(l.Status), ct))
             return MarketResult.Fail("Andelen är redan utlagd. Dra tillbaka den först om du vill ändra den.");
         var price = Clean(priceText);
-        db.ShareListings.Add(new ShareListing
+        var listing = new ShareListing
         {
             Kind = kind, ShareId = shareId, SellerMemberId = memberId,
             PriceText = price, Price = ShareTransfers.ParsePrice(price), Description = Clean(description),
             Status = ListingStatus.Open, CreatedAtUtc = DateTime.UtcNow,
-        });
+        };
+        db.ShareListings.Add(listing);
+        await db.SaveChangesAsync(ct);
+        await ShareLog.AddAsync(db, actor, shareId, "listing.created",
+            $"Lade ut andelen {(kind == ListingKind.Sale ? "till salu" : "för byte")}, pris: {price ?? "ej angivet"}", memberId, listing.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return MarketResult.Ok;
     }
 
     /// <summary>Changes price and description while the listing is open.</summary>
-    public async Task<MarketResult> UpdateListingAsync(int memberId, int listingId, string? priceText, string? description, CancellationToken ct = default)
+    public async Task<MarketResult> UpdateListingAsync(int memberId, int listingId, string? priceText, string? description, ShareActor? actor = null, CancellationToken ct = default)
     {
         var errors = new List<string>();
         Check(errors, "Pris", priceText, 60);
@@ -125,23 +129,25 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         l.PriceText = Clean(priceText);
         l.Price = ShareTransfers.ParsePrice(l.PriceText);
         l.Description = Clean(description);
+        await ShareLog.AddAsync(db, actor, l.ShareId, "listing.updated", $"Ändrade annonsen, pris: {l.PriceText ?? "ej angivet"}", memberId, l.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return MarketResult.Ok;
     }
 
-    public async Task<MarketResult> WithdrawListingAsync(int memberId, int listingId, CancellationToken ct = default)
+    public async Task<MarketResult> WithdrawListingAsync(int memberId, int listingId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var l = await db.ShareListings.Include(x => x.Interests).SingleOrDefaultAsync(x => x.Id == listingId, ct);
         if (l is null || l.SellerMemberId != memberId) return MarketResult.Fail("Annonsen finns inte.");
         if (!Live.Contains(l.Status)) return MarketResult.Fail("Annonsen är redan avslutad.");
         var notify = CloseListing(l, ListingStatus.Withdrawn);
+        await ShareLog.AddAsync(db, actor, l.ShareId, "listing.withdrawn", "Drog tillbaka annonsen", memberId, l.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.ListingWithdrawn, l.Id, notify));
     }
 
     public async Task<MarketResult> RegisterInterestAsync(int memberId, int listingId, int? offeredShareId, string? priceText, string? message,
-                                                          CancellationToken ct = default)
+                                                          ShareActor? actor = null, CancellationToken ct = default)
     {
         var errors = new List<string>();
         Check(errors, "Pris", priceText, 60);
@@ -163,18 +169,23 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         }
         else offeredShareId = null;
 
-        db.ShareInterests.Add(new ShareInterest
+        var interest = new ShareInterest
         {
             ListingId = l.Id, MemberId = memberId, OfferedShareId = offeredShareId,
             PriceText = Clean(priceText), Message = Clean(message),
             Status = InterestStatus.Pending, CreatedAtUtc = DateTime.UtcNow,
-        });
+        };
+        db.ShareInterests.Add(interest);
+        await db.SaveChangesAsync(ct);
+        await ShareLog.AddAsync(db, actor, l.ShareId, "interest.registered",
+            $"Anmälde intresse, bud: {interest.PriceText ?? "ägarens pris"}"
+            + (offeredShareId is int os ? $", erbjuder andel {await CodeAsync(db, os, ct)}" : ""), memberId, l.Id, interest.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.InterestRegistered, l.Id, [l.SellerMemberId]));
     }
 
     /// <summary>The member withdraws their own interest (also after it was accepted, which reopens the listing).</summary>
-    public async Task<MarketResult> WithdrawInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    public async Task<MarketResult> WithdrawInterestAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
@@ -183,23 +194,27 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         var wasAccepted = i.Status == InterestStatus.Accepted;
         Close(i, InterestStatus.Withdrawn);
         if (wasAccepted) i.Listing!.Status = ListingStatus.Open;
+        await ShareLog.AddAsync(db, actor, i.Listing!.ShareId, "interest.withdrawn",
+            wasAccepted ? "Drog tillbaka sitt accepterade intresse; affären avbröts" : "Drog tillbaka sin intresseanmälan", memberId, i.ListingId, i.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.InterestWithdrawn, i.ListingId, [i.Listing!.SellerMemberId]));
     }
 
-    public async Task<MarketResult> DeclineInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    public async Task<MarketResult> DeclineInterestAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
         if (i is null || i.Listing!.SellerMemberId != memberId) return MarketResult.Fail("Intresseanmälan finns inte.");
         if (i.Status != InterestStatus.Pending) return MarketResult.Fail("Bara en ny intresseanmälan kan avböjas. Avbryt affären i stället.");
         Close(i, InterestStatus.Declined);
+        await ShareLog.AddAsync(db, actor, i.Listing.ShareId, "interest.declined",
+            $"Avböjde intresse från {await NameAsync(db, i.MemberId, ct)}", memberId, i.ListingId, i.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.InterestDeclined, i.ListingId, [i.MemberId]));
     }
 
     /// <summary>The owner accepts an interest: the listing is reserved and both see each other's contact details.</summary>
-    public async Task<MarketResult> AcceptInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    public async Task<MarketResult> AcceptInterestAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
@@ -214,12 +229,14 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         i.BuyerConfirmedAtUtc = null;
         i.SellerConfirmedAtUtc = null;
         i.Listing.Status = ListingStatus.Reserved;
+        await ShareLog.AddAsync(db, actor, i.Listing.ShareId, "interest.accepted",
+            $"Accepterade intresse från {await NameAsync(db, i.MemberId, ct)}, pris: {i.AgreedPriceText ?? "ej angivet"}", memberId, i.ListingId, i.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.InterestAccepted, i.ListingId, [i.MemberId]));
     }
 
     /// <summary>The owner cancels an accepted deal before it is completed; the listing opens again.</summary>
-    public async Task<MarketResult> CancelDealAsync(int memberId, int interestId, CancellationToken ct = default)
+    public async Task<MarketResult> CancelDealAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
@@ -227,6 +244,8 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         if (i.Status != InterestStatus.Accepted) return MarketResult.Fail("Det finns ingen pågående affär att avbryta.");
         Close(i, InterestStatus.Cancelled);
         i.Listing.Status = ListingStatus.Open;
+        await ShareLog.AddAsync(db, actor, i.Listing.ShareId, "deal.cancelled",
+            $"Avbröt affären med {await NameAsync(db, i.MemberId, ct)}", memberId, i.ListingId, i.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.DealCancelled, i.ListingId, [i.MemberId]));
     }
@@ -235,7 +254,7 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
     /// One party confirms that the deal is done (paid, or received the payment). When both have confirmed, the share
     /// (and in a swap the offered share the other way) is transferred, with today as tillträdesdag.
     /// </summary>
-    public async Task<MarketResult> ConfirmAsync(int memberId, int interestId, CancellationToken ct = default)
+    public async Task<MarketResult> ConfirmAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
         var i = await db.ShareInterests.Include(x => x.Listing).ThenInclude(l => l!.Interests)
@@ -246,6 +265,9 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         var now = DateTime.UtcNow;
         if (i.MemberId == memberId) i.BuyerConfirmedAtUtc ??= now;
         else i.SellerConfirmedAtUtc ??= now;
+        await ShareLog.AddAsync(db, actor, listing.ShareId, "deal.confirmed",
+            i.MemberId == memberId ? "Köparen bekräftade att affären är klar (betalt)" : "Säljaren bekräftade att affären är klar (fått betalt)",
+            memberId, listing.Id, i.Id, ct);
 
         if (i.BuyerConfirmedAtUtc is null || i.SellerConfirmedAtUtc is null)
         {
@@ -290,6 +312,9 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
             if (x.Status == InterestStatus.Accepted) x.Listing!.Status = ListingStatus.Open;
             Close(x, InterestStatus.Cancelled);
         }
+        await ShareLog.AddAsync(db, ShareActor.System, listing.ShareId, "deal.completed",
+            $"Affären genomförd: andelen överläts till {await NameAsync(db, i.MemberId, ct)}, pris: {i.AgreedPriceText ?? "ej angivet"}",
+            i.MemberId, listing.Id, i.Id, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new([], new(MarketEventKind.Completed, listing.Id, notify.Distinct().ToList()));
@@ -314,7 +339,7 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
             Note = note.Length > 200 ? note[..200] : note,
             BuyerCategory = OwnerCategory.Invoiced,
             MarkFormerWhenNoShares = markFormer,
-        }, RecordedBy, ct);
+        }, RecordedBy, ShareActor.System, ct);
     }
 
     private static List<int> CloseListing(ShareListing l, ListingStatus status)
@@ -335,6 +360,9 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         i.Status = status;
         i.ClosedAtUtc = DateTime.UtcNow;
     }
+
+    private static async Task<string> NameAsync(AppDbContext db, int memberId, CancellationToken ct) =>
+        await db.Members.Where(m => m.Id == memberId).Select(m => (m.FirstName + " " + m.LastName).Trim()).SingleOrDefaultAsync(ct) ?? $"medlem {memberId}";
 
     private static Task<bool> IsMainOwnerAsync(AppDbContext db, int memberId, int shareId, CancellationToken ct) =>
         db.Ownerships.AnyAsync(o => o.ShareId == shareId && o.MemberId == memberId && o.Category == OwnerCategory.Invoiced, ct);

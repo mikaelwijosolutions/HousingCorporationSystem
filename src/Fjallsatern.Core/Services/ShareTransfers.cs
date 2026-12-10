@@ -61,7 +61,7 @@ public static partial class ShareTransfers
     public static readonly OwnerCategory[] BuyerCategories = [OwnerCategory.Invoiced, OwnerCategory.CoOwner, OwnerCategory.Arrival];
 
     public static async Task<ShareTransferResult> TransferAsync(AppDbContext db, IFieldProtector protector,
-        ShareTransferRequest req, string? recordedBy, CancellationToken ct = default)
+        ShareTransferRequest req, string? recordedBy, ShareActor? actor = null, CancellationToken ct = default)
     {
         if (!db.Scope.IsStaff) return ShareTransferResult.Fail("Kräver administratör.");
 
@@ -226,6 +226,9 @@ public static partial class ShareTransfers
             }
         }
 
+        await ShareLog.AddAsync(db, actor ?? new ShareActor(recordedBy, true), share.Id, "transfer",
+            $"Överläts från {string.Join(", ", leavers.Select(o => o.Member?.FullName))} till {buyer.FullName}"
+            + $" ({(int)req.BuyerCategory}), tillträde {date:yyyy-MM-dd}, pris: {priceText ?? "ej angivet"}", buyer.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
         return new(buyer.Id, [], markedFormer);

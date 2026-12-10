@@ -116,6 +116,22 @@ else
                     <OwnershipTransferTable Rows="history" />
                 }
             </MudPaper>
+
+            @if (canWrite)
+            {
+                <MudPaper Class="pa-4 mt-4">
+                    <MudText Typo="Typo.h6">Logg</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Vem som gjort vad med andelen. Syns bara för administratörer.</MudText>
+                    @if (events.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2">Inget har loggats för andelen än.</MudText>
+                    }
+                    else
+                    {
+                        <ShareEventTable Rows="events" />
+                    }
+                </MudPaper>
+            }
         </MudItem>
     </MudGrid>
 }
@@ -131,6 +147,7 @@ else
     private List<Invoice> invoices = [];
     private List<OwnershipTransfer> history = [];
     private ShareListing? listing;
+    private List<ShareEvent> events = [];
 
     private string TransferHref
     {
@@ -160,6 +177,9 @@ else
             .Where(i => i.Ownership!.ShareId == Id)
             .OrderByDescending(i => i.Year).Take(10).ToListAsync();
         listing = (await ShareMarket.LiveByShareAsync(db)).GetValueOrDefault(Id);
+        if (canWrite)
+            events = await db.ShareEvents.AsNoTracking().Where(e => e.ShareId == Id)
+                .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(200).ToListAsync();
         history = await db.OwnershipTransfers.AsNoTracking().Where(t => t.ShareId == Id)
             .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
     }

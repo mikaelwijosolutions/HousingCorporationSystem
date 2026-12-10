@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<OwnershipTransfer> OwnershipTransfers => Set<OwnershipTransfer>();
     public DbSet<ShareListing> ShareListings => Set<ShareListing>();
     public DbSet<ShareInterest> ShareInterests => Set<ShareInterest>();
+    public DbSet<ShareEvent> ShareEvents => Set<ShareEvent>();
     public DbSet<FeeYear> FeeYears => Set<FeeYear>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Contact> Contacts => Set<Contact>();
@@ -161,6 +162,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             // The member who registered it and the owner of the listing.
             e.HasQueryFilter(i => ScopeIsStaff || i.MemberId == ScopeMemberId
                 || Set<ShareListing>().Any(l => l.Id == i.ListingId && l.SellerMemberId == ScopeMemberId));
+        });
+
+        b.Entity<ShareEvent>(e =>
+        {
+            // Audit log: no foreign keys, so it survives later changes; staff only (the pages show it to administrators).
+            e.ToTable("ShareEvents");
+            e.HasIndex(x => new { x.ShareId, x.AtUtc });
+            e.HasIndex(x => x.MemberId);
+            e.Property(x => x.SearchCode).HasMaxLength(20);
+            e.Property(x => x.Action).HasMaxLength(40);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.MemberName).HasMaxLength(130);
+            e.Property(x => x.Actor).HasMaxLength(256);
+            e.HasQueryFilter(x => ScopeIsStaff);
         });
 
         b.Entity<FeeYear>(e =>

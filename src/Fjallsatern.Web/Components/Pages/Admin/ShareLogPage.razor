@@ -1,0 +1,61 @@
+@page "/admin/andelslogg"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+
+<PageTitle>Andelslogg</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Andelslogg</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    Allt som har hänt med andelarna: annonser, intresseanmälningar, accepterade affärer, bekräftelser, överlåtelser och delägare,
+    med vem som gjorde det. Bara administratörer ser loggen.
+</MudText>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+    <MudTextField @bind-Value="search" Label="Sök andel, medlem, händelse eller användare" Immediate="true" DebounceInterval="300"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
+    <MudSwitch @bind-Value="onlyAdmin" Label="Endast där en administratör agerat åt en medlem" Color="Color.Warning" />
+</MudStack>
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    var shown = Filtered.Take(500).ToList();
+    <MudPaper Class="pa-2">
+        <ShareEventTable Rows="shown" ShowShare="true" />
+    </MudPaper>
+    @if (Filtered.Count() > shown.Count)
+    {
+        <MudText Typo="Typo.caption">Visar de 500 senaste träffarna. Sök för att smalna av.</MudText>
+    }
+}
+
+@code {
+    private List<ShareEvent>? rows;
+    private string? search;
+    private bool onlyAdmin;
+
+    private IEnumerable<ShareEvent> Filtered
+    {
+        get
+        {
+            IEnumerable<ShareEvent> q = rows ?? [];
+            if (onlyAdmin) q = q.Where(e => e.ByAdministrator);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(e => new[] { e.SearchCode, e.Description, e.MemberName, e.Actor }
+                    .Any(x => x?.Contains(t, StringComparison.CurrentCultureIgnoreCase) == true));
+            }
+            return q;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await db.ShareEvents.AsNoTracking().OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(5000).ToListAsync();
+    }
+}
