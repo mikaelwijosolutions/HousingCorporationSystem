@@ -2,7 +2,7 @@
 @inject AuthenticationStateProvider Auth
 @inject ScopedDbContextFactory Factory
 @inject ArrivalService Arrivals
-@inject ArrivalInboxSignal Inbox
+@inject AdminInboxSignal Inbox
 
 <MudNavMenu Class="fs-nav">
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Start</MudNavLink>
@@ -23,6 +23,15 @@
                     @if (unseen > 0)
                     {
                         <span class="fs-nav-count" title="@($"{unseen} nya som ingen har bockat av")">@unseen</span>
+                    }
+                </span>
+            </MudNavLink>
+            <MudNavLink Href="admin/andringsforfragningar" Icon="@Icons.Material.Outlined.RateReview">
+                <span style="display:flex; align-items:center; width:100%">
+                    Ändringsförfrågningar
+                    @if (pendingChanges > 0)
+                    {
+                        <span class="fs-nav-count" title="@($"{pendingChanges} ändringar väntar på godkännande")">@pendingChanges</span>
                     }
                 </span>
             </MudNavLink>
@@ -55,6 +64,7 @@
 @code {
     private bool isAdmin;
     private int unseen;
+    private int pendingChanges;
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,8 +81,9 @@
         {
             await using var db = await Factory.CreateAsync(DataScope.Staff);
             unseen = await Arrivals.CountUnseenAsync(db);
+            pendingChanges = await MemberChangeRequests.CountPendingAsync(db);
         }
-        catch (Exception) { unseen = 0; } // the menu must render even if the database is unavailable
+        catch (Exception) { unseen = 0; pendingChanges = 0; } // the menu must render even if the database is unavailable
     }
 
     private void OnInboxChanged() => _ = InvokeAsync(async () =>

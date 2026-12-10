@@ -1,0 +1,177 @@
+@page "/admin/andringsforfragningar"
+@attribute [Authorize(Policy = Policies.Admin)]
+@implements IDisposable
+@inject MemberData Data
+@inject AdminInboxSignal Inbox
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject ILogger<ChangeRequestsPage> Logger
+
+<PageTitle>Ändringsförfrågningar</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Ändringsförfrågningar</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 50rem">
+    Medlemmar som har ändrat sina kontaktuppgifter på Mina sidor. Öppna en förfrågan, jämför nuvarande och önskade
+    uppgifter och genomför eller avvisa ändringen. Allt hamnar i medlemmens ändringslogg.
+</MudText>
+
+<MudSwitch T="bool" Value="showDecided" ValueChanged="ToggleDecided" Color="Color.Primary" Label="Visa även hanterade" Class="mb-3" />
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (rows.Count == 0)
+{
+    <MudAlert Severity="Severity.Success">@(showDecided ? "Inga ändringsförfrågningar ännu." : "Inga ändringar väntar på godkännande.")</MudAlert>
+}
+else
+{
+    <MudExpansionPanels MultiExpansion="true">
+        @foreach (var row in rows)
+        {
+            var r = row.Request;
+            var diff = ContactDetails.Diff(row.Current, ContactDetails.Of(r));
+            <MudExpansionPanel Expanded="@(r.Id == openId)" ExpandedChanged="@(open => openId = open ? r.Id : openId == r.Id ? null : openId)">
+                <TitleContent>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                        <MudChip T="string" Size="Size.Small" Color="StatusColor(r.Status)">@StatusText(r.Status)</MudChip>
+                        <MudText Typo="Typo.subtitle1"><b>@row.MemberName</b> <span class="mud-text-secondary">(@row.MemberCode)</span></MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            @string.Join(", ", diff.Select(d => d.Label))
+                        </MudText>
+                        <MudSpacer />
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@ArrivalText.Stockholm(r.RequestedAtUtc)</MudText>
+                    </MudStack>
+                </TitleContent>
+                <ChildContent>
+                    <MudSimpleTable Dense="true" Class="mb-3">
+                        <thead><tr><th>Fält</th><th>Nu</th><th>Önskat</th></tr></thead>
+                        <tbody>
+                            @foreach (var (cur, want) in row.Current.Fields().Zip(ContactDetails.Of(r).Fields()))
+                            {
+                                var changed = !string.Equals(cur.Value, want.Value, StringComparison.Ordinal);
+                                <tr style="@(changed ? "background: rgba(255, 193, 7, .15)" : "")">
+                                    <td>@cur.Label</td>
+                                    <td style="@(changed ? "text-decoration: line-through; color: var(--fs-muted)" : "")">@(cur.Value ?? "–")</td>
+                                    <td>@if (changed) { <b>@(want.Value ?? "(tomt)")</b> } else { @(want.Value ?? "–") }</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2 mud-text-secondary">
+                        Skickad av @r.RequestedBy @ArrivalText.Stockholm(r.RequestedAtUtc).
+                        @if (r.DecidedAtUtc is { } decided)
+                        {
+                            <span> @StatusText(r.Status) av @r.DecidedBy @ArrivalText.Stockholm(decided).</span>
+                            @if (r.DecisionNote is not null) { <span> Motivering: @r.DecisionNote</span> }
+                        }
+                    </MudText>
+                    @if (r.Status == ChangeRequestStatus.Pending)
+                    {
+                        if (diff.Count == 0)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Uppgifterna stämmer redan med det önskade.</MudAlert>
+                        }
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                            <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check" Disabled="busy"
+                                       OnClick="() => ApplyAsync(r.Id)">Genomför ändringen</MudButton>
+                            <MudTextField T="string" @bind-Value="rejectNotes[r.Id]" Placeholder="Motivering (visas för medlemmen)" MaxLength="500"
+                                          Margin="Margin.Dense" Style="min-width:260px" />
+                            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="busy"
+                                       OnClick="() => RejectAsync(r.Id)">Avvisa</MudButton>
+                            <MudButton Variant="Variant.Text" Href="@($"admin/medlemmar/{r.MemberId}")">Öppna medlemmen</MudButton>
+                        </MudStack>
+                    }
+                </ChildContent>
+            </MudExpansionPanel>
+        }
+    </MudExpansionPanels>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public int? IdParam { get; set; }
+
+    private List<ChangeRequestRow>? rows;
+    private bool showDecided;
+    private bool busy;
+    private int? openId;
+    private Dictionary<int, string?> rejectNotes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        openId = IdParam;
+        Inbox.Changed += OnInboxChanged;
+        await LoadAsync();
+        // With a single request waiting, open it straight away.
+        if (openId is null && rows is [var only]) openId = only.Request.Id;
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await MemberChangeRequests.ListAsync(db, showDecided);
+        foreach (var r in rows) rejectNotes.TryAdd(r.Request.Id, null);
+    }
+
+    private async Task ToggleDecided(bool v)
+    {
+        showDecided = v;
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync(int id) => await DecideAsync(id, async (db, who) => await MemberChangeRequests.ApplyAsync(db, id, who),
+                                                               "Ändringen är genomförd.");
+
+    private async Task RejectAsync(int id) => await DecideAsync(id,
+        async (db, who) => await MemberChangeRequests.RejectAsync(db, id, rejectNotes.GetValueOrDefault(id), who), "Ändringen är avvisad.");
+
+    private async Task DecideAsync(int id, Func<AppDbContext, string, Task<IReadOnlyList<string>>> action, string done)
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        busy = true;
+        try
+        {
+            IReadOnlyList<string> errors;
+            await using (var db = await Data.OpenAsync())
+                errors = await action(db, user.Identity?.Name ?? "Administratör");
+            if (errors.Count > 0)
+            {
+                foreach (var e in errors) Snackbar.Add(e, Severity.Error);
+            }
+            else
+            {
+                Logger.LogInformation("Audit: {User} handled change request {Id}: {Done}", user.Identity?.Name, id, done);
+                Snackbar.Add(done, Severity.Success);
+            }
+            openId = null;
+            await LoadAsync();
+            Inbox.Notify();
+        }
+        finally { busy = false; }
+    }
+
+    private static string StatusText(ChangeRequestStatus s) => s switch
+    {
+        ChangeRequestStatus.Applied => "Genomförd",
+        ChangeRequestStatus.Rejected => "Avvisad",
+        _ => "Väntar",
+    };
+
+    private static Color StatusColor(ChangeRequestStatus s) => s switch
+    {
+        ChangeRequestStatus.Applied => Color.Success,
+        ChangeRequestStatus.Rejected => Color.Error,
+        _ => Color.Warning,
+    };
+
+    private void OnInboxChanged() => _ = InvokeAsync(async () =>
+    {
+        if (busy) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Inbox.Changed -= OnInboxChanged;
+}
