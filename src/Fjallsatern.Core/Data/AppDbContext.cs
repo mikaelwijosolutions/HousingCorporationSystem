@@ -1,0 +1,145 @@
+using Fjallsatern.Core.Domain;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fjallsatern.Core.Data;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser>(options)
+{
+    /// <summary>
+    /// Set once by <see cref="ScopedDbContextFactory"/> right after creation. The filters below read
+    /// these per context instance, so one member's context can never return another member's rows.
+    /// </summary>
+    public DataScope Scope { get; internal set; } = DataScope.None;
+
+    // Exposed as properties so EF parameterises them per instance in the query filters.
+    private bool ScopeIsStaff => Scope.IsStaff;
+    private int? ScopeMemberId => Scope.MemberId;
+
+    public DbSet<Member> Members => Set<Member>();
+    public DbSet<Share> Shares => Set<Share>();
+    public DbSet<ShareWeek> ShareWeeks => Set<ShareWeek>();
+    public DbSet<Week> Weeks => Set<Week>();
+    public DbSet<Ownership> Ownerships => Set<Ownership>();
+    public DbSet<FeeYear> FeeYears => Set<FeeYear>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<Contact> Contacts => Set<Contact>();
+
+    private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder c)
+    {
+        // The MySQL provider writes DateOnly but cannot read it back; store it through DateTime as a DATE column.
+        c.Properties<DateOnly>().HaveConversion<DateOnlyConverter>().HaveColumnType("date");
+        c.Properties<DateOnly?>().HaveConversion<DateOnlyConverter>().HaveColumnType("date");
+    }
+
+    private sealed class DateOnlyConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateOnly, DateTime>(
+        d => d.ToDateTime(TimeOnly.MinValue), dt => DateOnly.FromDateTime(dt));
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        base.OnModelCreating(b);
+
+
+        b.Entity<ApplicationUser>(e =>
+        {
+            e.HasOne<Member>().WithMany().HasForeignKey(u => u.MemberId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(u => u.MemberId).IsUnique();
+        });
+
+        b.Entity<Member>(e =>
+        {
+            e.ToTable("Members");
+            e.HasIndex(m => m.MemberCode).IsUnique();
+            e.HasIndex(m => m.PersonalNumberLookup);
+            e.Property(m => m.MemberCode).HasMaxLength(20);
+            // Access codes differ only by accent or case in some rows (e.g. "rattj" / "rättj"):
+            // compare them as binary in MySQL so they stay distinct.
+            if (IsMySql) e.Property(m => m.MemberCode).UseCollation("utf8mb4_bin");
+            e.Property(m => m.PersonalNumberLookup).HasMaxLength(64);
+            e.Property(m => m.PersonalNumberEncrypted).HasMaxLength(200);
+            e.Property(m => m.BankAccountEncrypted).HasMaxLength(300);
+            e.Property(m => m.FirstName).HasMaxLength(60);
+            e.Property(m => m.LastName).HasMaxLength(60);
+            e.Property(m => m.CareOf).HasMaxLength(60);
+            e.Property(m => m.StreetAddress).HasMaxLength(60);
+            e.Property(m => m.PostalAddress).HasMaxLength(60);
+            e.Property(m => m.Email).HasMaxLength(100);
+            e.Property(m => m.Phone).HasMaxLength(30);
+            e.Property(m => m.WorkPhone).HasMaxLength(30);
+            e.Property(m => m.MobilePhone).HasMaxLength(30);
+            e.Ignore(m => m.FullName);
+            e.HasQueryFilter(m => ScopeIsStaff || m.Id == ScopeMemberId);
+        });
+
+        b.Entity<Share>(e =>
+        {
+            e.ToTable("Shares");
+            e.Property(s => s.Id).ValueGeneratedNever();
+            e.HasIndex(s => s.SearchCode).IsUnique();
+            e.Property(s => s.SearchCode).HasMaxLength(20);
+            if (IsMySql) e.Property(s => s.SearchCode).UseCollation("utf8mb4_bin");
+            e.Property(s => s.SharePercent).HasPrecision(9, 4);
+        });
+
+        b.Entity<Week>(e =>
+        {
+            e.ToTable("Weeks");
+            e.HasKey(w => w.Number);
+            e.Property(w => w.Number).ValueGeneratedNever();
+            e.Property(w => w.ValuePoints).HasPrecision(9, 2);
+        });
+
+        b.Entity<ShareWeek>(e =>
+        {
+            e.ToTable("ShareWeeks");
+            e.HasOne(w => w.Share).WithMany(s => s.Weeks).HasForeignKey(w => w.ShareId);
+            e.HasOne(w => w.Week).WithMany().HasForeignKey(w => w.WeekNumber);
+            e.HasIndex(w => new { w.House, w.WeekNumber });
+        });
+
+        b.Entity<Ownership>(e =>
+        {
+            e.ToTable("Ownerships");
+            e.HasOne(o => o.Member).WithMany(m => m.Ownerships).HasForeignKey(o => o.MemberId);
+            e.HasOne(o => o.Share).WithMany(s => s.Ownerships).HasForeignKey(o => o.ShareId);
+            e.Property(o => o.SearchCode).HasMaxLength(20);
+            e.Property(o => o.Seller).HasMaxLength(60);
+            e.Property(o => o.PledgeHolder).HasMaxLength(60);
+            e.Property(o => o.Note).HasMaxLength(200);
+            e.Property(o => o.PriceText).HasMaxLength(60);
+            e.Property(o => o.Price).HasPrecision(12, 2);
+            e.HasQueryFilter(o => ScopeIsStaff || o.MemberId == ScopeMemberId);
+        });
+
+        b.Entity<FeeYear>(e =>
+        {
+            e.ToTable("FeeYears");
+            e.HasKey(f => f.Year);
+            e.Property(f => f.Year).ValueGeneratedNever();
+            foreach (var p in new[] { nameof(FeeYear.PricePerWeek), nameof(FeeYear.WealthBase),
+                         nameof(FeeYear.ReminderFee1), nameof(FeeYear.ReminderFee2), nameof(FeeYear.ReminderFee3) })
+                e.Property(p).HasPrecision(14, 2);
+        });
+
+        b.Entity<Invoice>(e =>
+        {
+            e.ToTable("Invoices");
+            e.HasOne(i => i.Ownership).WithMany(o => o.Invoices).HasForeignKey(i => i.OwnershipId);
+            e.HasOne(i => i.Member).WithMany().HasForeignKey(i => i.MemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(i => new { i.OwnershipId, i.Year }).IsUnique();
+            e.Property(i => i.Amount).HasPrecision(12, 2);
+            e.Ignore(i => i.IsPaid);
+            e.HasQueryFilter(i => ScopeIsStaff || i.MemberId == ScopeMemberId);
+        });
+
+        b.Entity<Contact>(e =>
+        {
+            e.ToTable("Contacts");
+            e.Property(c => c.Code).HasMaxLength(10);
+            // Contacts are association-internal: staff only.
+            e.HasQueryFilter(c => ScopeIsStaff);
+        });
+    }
+}

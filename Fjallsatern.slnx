@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Fjallsatern.Core/Fjallsatern.Core.csproj" />
+    <Project Path="src/Fjallsatern.Web/Fjallsatern.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fjallsatern.Tests/Fjallsatern.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Fjallsatern.Import/Fjallsatern.Import.csproj" />
+  </Folder>
+</Solution>

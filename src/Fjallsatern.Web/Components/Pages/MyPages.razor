@@ -1,0 +1,177 @@
+@page "/mina-sidor"
+@attribute [Authorize(Policy = Policies.Member)]
+@inject MemberData Data
+@inject ISnackbar Snackbar
+
+<PageTitle>Mina sidor</PageTitle>
+
+@if (member is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <MudText Typo="Typo.h4" GutterBottom="true">@member.FullName</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mb-6">Ägar-id @member.MemberCode</MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Kontaktuppgifter</MudText>
+                <MudForm @ref="form">
+                    <MudTextField @bind-Value="edit.CareOf" Label="c/o" MaxLength="60" />
+                    <MudTextField @bind-Value="edit.StreetAddress" Label="Gatuadress" MaxLength="60" />
+                    <MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" />
+                    <MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100"
+                                  Validation="@(new Func<string?, string?>(ValidateEmail))" />
+                    <MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" />
+                    <MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" />
+                </MudForm>
+                <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="saving">Spara</MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Mina andelar</MudText>
+                @if (shares.Count == 0)
+                {
+                    <MudText>Inga andelar registrerade.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Hus</th><th>Veckor</th><th>Andel %</th><th>Roll</th></tr></thead>
+                        <tbody>
+                            @foreach (var s in shares)
+                            {
+                                <tr>
+                                    <td>@s.House</td>
+                                    <td>@string.Join(", ", s.Weeks)</td>
+                                    <td>@s.SharePercent.ToString("0.###")</td>
+                                    <td>@CategoryText(s.Category)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Årsavgifter</MudText>
+                @if (invoices.Count == 0)
+                {
+                    <MudText>Inga fakturor ännu.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>År</th><th>Veckor</th><th>Belopp</th><th>Förfaller</th><th>Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var i in invoices)
+                            {
+                                <tr>
+                                    <td>@i.Year</td>
+                                    <td>@i.Weeks</td>
+                                    <td>@i.Amount.ToString("N0") kr</td>
+                                    <td>@i.DueDate.ToString("yyyy-MM-dd")</td>
+                                    <td>
+                                        @if (i.IsPaid)
+                                        {
+                                            <MudChip T="string" Color="Color.Success" Size="Size.Small">Betald @i.PaidOn?.ToString("yyyy-MM-dd")</MudChip>
+                                        }
+                                        else
+                                        {
+                                            <MudChip T="string" Color="Color.Warning" Size="Size.Small">Obetald</MudChip>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private sealed record ShareRow(int House, List<int> Weeks, decimal SharePercent, OwnerCategory Category);
+
+    private sealed class ContactEdit
+    {
+        public string? CareOf { get; set; }
+        public string? StreetAddress { get; set; }
+        public string? PostalAddress { get; set; }
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? MobilePhone { get; set; }
+    }
+
+    private Member? member;
+    private ContactEdit edit = new();
+    private List<ShareRow> shares = [];
+    private List<Invoice> invoices = [];
+    private MudForm? form;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The context is scoped to the signed-in member: these queries cannot return anyone else's rows.
+        await using var db = await Data.OpenAsync();
+        member = await db.Members.AsNoTracking().SingleOrDefaultAsync();
+        if (member is null) return;
+
+        edit = new ContactEdit
+        {
+            CareOf = member.CareOf, StreetAddress = member.StreetAddress, PostalAddress = member.PostalAddress,
+            Email = member.Email, Phone = member.Phone, MobilePhone = member.MobilePhone,
+        };
+
+        shares = await db.Ownerships.AsNoTracking()
+            .Where(o => o.Share != null && o.Category != OwnerCategory.Excluded)
+            .OrderBy(o => o.Share!.House)
+            .Select(o => new ShareRow(o.Share!.House, o.Share.Weeks.OrderBy(w => w.WeekNumber).Select(w => w.WeekNumber).ToList(),
+                                      o.Share.SharePercent, o.Category))
+            .ToListAsync();
+
+        invoices = await db.Invoices.AsNoTracking().OrderByDescending(i => i.Year).ToListAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        await form!.ValidateAsync();
+        if (!form.IsValid) return;
+        saving = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var m = await db.Members.SingleAsync();
+            m.CareOf = Clean(edit.CareOf);
+            m.StreetAddress = Clean(edit.StreetAddress);
+            m.PostalAddress = Clean(edit.PostalAddress);
+            m.Email = Clean(edit.Email);
+            m.Phone = Clean(edit.Phone);
+            m.MobilePhone = Clean(edit.MobilePhone);
+            await db.SaveChangesAsync();
+            Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
+        }
+        finally { saving = false; }
+    }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string? ValidateEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
+            ? null : "Ogiltig e-postadress";
+
+    public static string CategoryText(OwnerCategory c) => c switch
+    {
+        OwnerCategory.Invoiced => "Ägare (faktureras)",
+        OwnerCategory.CoOwner => "Delägare",
+        OwnerCategory.Arrival => "Nyttjare",
+        _ => "Övrigt",
+    };
+}

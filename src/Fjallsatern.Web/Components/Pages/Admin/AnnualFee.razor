@@ -1,0 +1,155 @@
+@page "/admin/arsavgift"
+@attribute [Authorize(Policy = Policies.Staff)]
+@inject MemberData Data
+@inject InvoiceService Invoices
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Årsavgift</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Årsavgift</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
+        <MudSelect T="int" Value="year" ValueChanged="SelectYear" Label="År" Style="max-width:120px">
+            @foreach (var y in years) { <MudSelectItem Value="y">@y</MudSelectItem> }
+        </MudSelect>
+        @if (isAdmin)
+        {
+            <MudButton Variant="Variant.Outlined" OnClick="AddNextYear">Nytt år (@(years.DefaultIfEmpty(DateTime.Today.Year - 1).Max() + 1))</MudButton>
+        }
+    </MudStack>
+
+    @if (fee is not null)
+    {
+        <MudGrid Class="mt-2">
+            <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" Date="due" DateChanged="d => due = d" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.PricePerWeek" Label="Pris per vecka (kr)" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Förmögenhet Fv (kr)" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="6" sm="3" />
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee1" Label="Påminnelse 1" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee2" Label="Påminnelse 2" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee3" Label="Påminnelse 3" ReadOnly="!isAdmin" /></MudItem>
+        </MudGrid>
+        @if (isAdmin)
+        {
+            <MudStack Row="true" Class="mt-4">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveFee">Spara parametrar</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Generate">Skapa fakturor för @year</MudButton>
+            </MudStack>
+        }
+    }
+</MudPaper>
+
+@if (rows is not null)
+{
+    <MudText Class="mb-2">@rows.Count fakturor, totalt @rows.Sum(r => r.Amount).ToString("N0") kr, obetalt @rows.Where(r => r.PaidOn is null).Sum(r => r.Amount).ToString("N0") kr.</MudText>
+    <MudDataGrid T="InvoiceRow" Items="rows" Dense="true" Hover="true" RowsPerPage="50" Filterable="true">
+        <Columns>
+            <PropertyColumn Property="r => r.MemberCode" Title="Ägar-id" />
+            <PropertyColumn Property="r => r.Name" Title="Namn" />
+            <PropertyColumn Property="r => r.SearchCode" Title="Andel" />
+            <PropertyColumn Property="r => r.Weeks" Title="Veckor" />
+            <PropertyColumn Property="r => r.Amount" Title="Belopp" Format="N0" />
+            <PropertyColumn Property="r => r.ReminderLevel" Title="Påminnelse" />
+            <TemplateColumn Title="Betald" Sortable="false">
+                <CellTemplate>
+                    <MudCheckBox T="bool" Value="@(context.Item.PaidOn is not null)" ValueChanged="v => SetPaid(context.Item, v)" Disabled="!isAdmin" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+        <PagerContent><MudDataGridPager T="InvoiceRow" /></PagerContent>
+    </MudDataGrid>
+}
+
+@code {
+    private sealed class InvoiceRow
+    {
+        public int Id { get; init; }
+        public string MemberCode { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string SearchCode { get; init; } = "";
+        public int Weeks { get; init; }
+        public decimal Amount { get; init; }
+        public int ReminderLevel { get; init; }
+        public DateOnly? PaidOn { get; set; }
+    }
+
+    private List<int> years = [];
+    private int year;
+    private FeeYear? fee;
+    private DateTime? due;
+    private List<InvoiceRow>? rows;
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.Admin);
+        await using var db = await Data.OpenAsync();
+        years = await db.FeeYears.OrderByDescending(f => f.Year).Select(f => f.Year).ToListAsync();
+        if (years.Count > 0) await SelectYear(years[0]);
+    }
+
+    private async Task SelectYear(int y)
+    {
+        year = y;
+        await using var db = await Data.OpenAsync();
+        fee = await db.FeeYears.AsNoTracking().SingleOrDefaultAsync(f => f.Year == y);
+        due = fee?.DueDate.ToDateTime(TimeOnly.MinValue);
+        rows = await db.Invoices.AsNoTracking().Where(i => i.Year == y)
+            .OrderBy(i => i.Member!.MemberCode)
+            .Select(i => new InvoiceRow
+            {
+                Id = i.Id, MemberCode = i.Member!.MemberCode, Name = (i.Member.LastName + " " + i.Member.FirstName).Trim(),
+                SearchCode = i.Ownership!.SearchCode, Weeks = i.Weeks, Amount = i.Amount, ReminderLevel = i.ReminderLevel, PaidOn = i.PaidOn,
+            })
+            .ToListAsync();
+    }
+
+    private async Task AddNextYear()
+    {
+        await using var db = await Data.OpenAsync();
+        var last = await db.FeeYears.AsNoTracking().OrderByDescending(f => f.Year).FirstOrDefaultAsync();
+        var next = (last?.Year ?? DateTime.Today.Year - 1) + 1;
+        db.FeeYears.Add(new FeeYear
+        {
+            Year = next,
+            DueDate = new DateOnly(next, last?.DueDate.Month ?? 1, Math.Min(last?.DueDate.Day ?? 31, DateTime.DaysInMonth(next, last?.DueDate.Month ?? 1))),
+            PricePerWeek = last?.PricePerWeek ?? 0, WealthBase = last?.WealthBase ?? 0,
+            ReminderFee1 = last?.ReminderFee1 ?? 0, ReminderFee2 = last?.ReminderFee2 ?? 0, ReminderFee3 = last?.ReminderFee3 ?? 0,
+        });
+        await db.SaveChangesAsync();
+        years.Insert(0, next);
+        await SelectYear(next);
+    }
+
+    private async Task SaveFee()
+    {
+        if (fee is null || !isAdmin) return;
+        if (due is not null) fee.DueDate = DateOnly.FromDateTime(due.Value);
+        await using var db = await Data.OpenAsync();
+        db.FeeYears.Update(fee);
+        await db.SaveChangesAsync();
+        Snackbar.Add("Parametrarna är sparade.", Severity.Success);
+    }
+
+    private async Task Generate()
+    {
+        if (!isAdmin) return;
+        await SaveFee();
+        await using var db = await Data.OpenAsync();
+        var created = await Invoices.GenerateAsync(db, year);
+        Snackbar.Add($"{created} nya fakturor skapades.", Severity.Info);
+        await SelectYear(year);
+    }
+
+    private async Task SetPaid(InvoiceRow row, bool paid)
+    {
+        if (!isAdmin) return;
+        await using var db = await Data.OpenAsync();
+        var inv = await db.Invoices.SingleAsync(i => i.Id == row.Id);
+        inv.PaidOn = paid ? DateOnly.FromDateTime(DateTime.Today) : null;
+        await db.SaveChangesAsync();
+        row.PaidOn = inv.PaidOn;
+    }
+}

@@ -1,0 +1,38 @@
+namespace Fjallsatern.Core.Domain;
+
+public enum MemberStatus { Active = 0, Former = 1 }
+
+/// <summary>A person registered in the association (Access: Medlem and FD_medlem).</summary>
+public class Member
+{
+    public int Id { get; set; }
+
+    /// <summary>The 5-letter owner code from Access (Ägarid). Unique.</summary>
+    public string MemberCode { get; set; } = "";
+
+    /// <summary>Personnummer, encrypted with <see cref="Security.IFieldProtector"/>.</summary>
+    public string? PersonalNumberEncrypted { get; set; }
+
+    /// <summary>Keyed hash of the normalised personnummer, used to match a BankID login.</summary>
+    public string? PersonalNumberLookup { get; set; }
+
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public string? CareOf { get; set; }
+    public string? StreetAddress { get; set; }
+    public string? PostalAddress { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string? WorkPhone { get; set; }
+    public string? MobilePhone { get; set; }
+
+    /// <summary>Bank account (Kontonummer), encrypted.</summary>
+    public string? BankAccountEncrypted { get; set; }
+
+    public bool IsBoardMember { get; set; }
+    public MemberStatus Status { get; set; }
+
+    public List<Ownership> Ownerships { get; set; } = [];
+
+    public string FullName => $"{FirstName} {LastName}".Trim();
+}

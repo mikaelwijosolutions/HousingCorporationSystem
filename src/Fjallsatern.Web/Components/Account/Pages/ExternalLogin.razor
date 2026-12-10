@@ -1,0 +1,133 @@
+@page "/Account/ExternalLogin"
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Identity
+@using Fjallsatern.Core.Data
+@using Fjallsatern.Core.Services
+@using Fjallsatern.Web.Services
+
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject ScopedDbContextFactory DbFactory
+@inject MemberMatcher Matcher
+@inject BankIdOptions BankId
+@inject IdentityRedirectManager RedirectManager
+@inject ILogger<ExternalLogin> Logger
+
+<PageTitle>Inloggning</PageTitle>
+
+<h1>Inloggningen gick inte igenom</h1>
+<StatusMessage Message="@message" />
+<p><a href="Account/Login">Tillbaka till inloggningen</a></p>
+
+@code {
+    public const string LoginCallbackAction = "LoginCallback";
+
+    private string? message;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? RemoteError { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Action { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RemoteError is not null)
+        {
+            Logger.LogWarning("External login error: {Error}", RemoteError);
+            RedirectManager.RedirectToWithStatus("Account/Login", "Error: BankID-inloggningen avbröts eller misslyckades.", HttpContext);
+            return;
+        }
+
+        var info = await SignInManager.GetExternalLoginInfoAsync();
+        if (info is null || Action != LoginCallbackAction || !HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            RedirectManager.RedirectTo("Account/Login");
+            return;
+        }
+
+        if (info.LoginProvider != BankIdOptions.Scheme)
+        {
+            message = "Error: Okänd inloggningsmetod.";
+            return;
+        }
+
+        await SignInWithBankIdAsync(info);
+    }
+
+    /// <summary>
+    /// The member is identified by the personnummer that BankID verified, on every login.
+    /// No account is created or reused unless that personnummer belongs to exactly one active member.
+    /// </summary>
+    private async Task SignInWithBankIdAsync(ExternalLoginInfo info)
+    {
+        var ssn = info.Principal.FindFirstValue(BankId.PersonalNumberClaim);
+        await using var db = await DbFactory.CreateAsync(DataScope.None);
+        var match = await Matcher.FindAsync(db, ssn);
+
+        switch (match.Outcome)
+        {
+            case MatchOutcome.NotFound:
+                Logger.LogInformation("BankID login without matching active member.");
+                message = "Error: Vi hittar ingen aktiv medlem med ditt personnummer. Kontakta föreningen om du är medlem.";
+                return;
+            case MatchOutcome.Ambiguous:
+                Logger.LogWarning("BankID login matched more than one member; refused.");
+                message = "Error: Ditt personnummer finns på flera medlemmar i registret. Kontakta föreningen så rättar vi det.";
+                return;
+            case MatchOutcome.InvalidPersonalNumber:
+                Logger.LogWarning("BankID login returned no usable personnummer claim.");
+                message = "Error: BankID lämnade inget personnummer.";
+                return;
+        }
+
+        var memberId = match.MemberId!.Value;
+        var user = await db.Users.SingleOrDefaultAsync(u => u.MemberId == memberId);
+        if (user is null)
+        {
+            user = new ApplicationUser
+            {
+                UserName = $"member-{memberId}",
+                MemberId = memberId,
+                EmailConfirmed = true, // no e-mail; identity is proven by BankID
+            };
+            var created = await UserManager.CreateAsync(user);
+            if (created.Succeeded) created = await UserManager.AddToRoleAsync(user, Roles.Member);
+            if (!created.Succeeded)
+            {
+                Logger.LogError("Could not create member account: {Errors}", string.Join("; ", created.Errors.Select(e => e.Code)));
+                message = "Error: Kontot kunde inte skapas. Försök igen senare.";
+                return;
+            }
+        }
+        else
+        {
+            user = await UserManager.FindByIdAsync(user.Id);
+        }
+
+        if (await UserManager.IsLockedOutAsync(user!))
+        {
+            RedirectManager.RedirectTo("Account/Lockout");
+            return;
+        }
+
+        // Remember the BankID subject for audit; matching is always by personnummer.
+        var logins = await UserManager.GetLoginsAsync(user!);
+        if (!logins.Any(l => l.LoginProvider == info.LoginProvider && l.ProviderKey == info.ProviderKey))
+            await UserManager.AddLoginAsync(user!, info);
+
+        await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
+        await SignInManager.SignInAsync(user!, isPersistent: false, info.LoginProvider);
+        Logger.LogInformation("Member {MemberId} signed in with BankID.", memberId);
+        RedirectManager.RedirectTo(string.IsNullOrEmpty(ReturnUrl) || ReturnUrl == "/" ? "mina-sidor" : ReturnUrl);
+    }
+}

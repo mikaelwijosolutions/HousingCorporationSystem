@@ -1,0 +1,14 @@
+@page "/"
+
+<PageTitle>Fjällsätern</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Välkommen till Fjällsätern</MudText>
+<AuthorizeView>
+    <Authorized>
+        <MudText>Du är inloggad. Välj i menyn till vänster.</MudText>
+    </Authorized>
+    <NotAuthorized>
+        <MudText Class="mb-4">Som delägare kan du logga in med BankID och se dina andelar, veckor och årsavgifter.</MudText>
+        <MudButton Href="Account/Login" Variant="Variant.Filled" Color="Color.Primary">Logga in</MudButton>
+    </NotAuthorized>
+</AuthorizeView>
