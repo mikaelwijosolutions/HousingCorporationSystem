@@ -52,6 +52,7 @@ else
             <MudTh>Telefon</MudTh>
             <MudTh>Besked</MudTh>
             <MudTh>Anteckning</MudTh>
+            <MudTh>Utcheckning</MudTh>
             <MudTh>Senast ändrat</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -102,6 +103,20 @@ else
                                   Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" />
                 }
                 else { @context.Note }
+                @if (ArrivalText.Details(context.Notice) is { Length: > 0 } details)
+                {
+                    <div class="fs-details">@details</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Utcheckning">
+                @if (context.CheckOut is { } c)
+                {
+                    var missing = ArrivalText.CheckOutMissing(c);
+                    <MudChip T="string" Size="Size.Small" Color="@(missing.Length == 0 ? Color.Success : Color.Warning)">Utcheckad</MudChip>
+                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@ArrivalText.Stockholm(c.SubmittedAtUtc), @c.SubmittedBy</MudText>
+                    @if (missing.Length > 0) { <div class="fs-details" style="color: var(--mud-palette-warning-darken)">@missing</div> }
+                    @if (c.Message is not null) { <div class="fs-details">”@c.Message”</div> }
+                }
             </MudTd>
             <MudTd DataLabel="Senast ändrat">
                 @if (context.UpdatedAtUtc is not null)

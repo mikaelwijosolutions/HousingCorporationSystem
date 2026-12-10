@@ -12,7 +12,8 @@ public sealed record ArrivalOwner(int MemberId, string MemberCode, string Name, 
 /// <summary>One house-week in a given week, with its owners and their answer.</summary>
 public sealed record ArrivalRow(int ShareWeekId, int ShareId, string SearchCode, int House, int WeekNumber, int Year,
                                 List<ArrivalOwner> Owners, ArrivalStatus Status, string? Note,
-                                DateTime? UpdatedAtUtc, string? UpdatedBy);
+                                DateTime? UpdatedAtUtc, string? UpdatedBy,
+                                ArrivalNotice? Notice = null, CheckOutReport? CheckOut = null);
 
 /// <summary>One house-week of a share and its owners.</summary>
 public sealed record OccupancyRow(int ShareWeekId, int ShareId, string SearchCode, int House, int WeekNumber,
@@ -20,7 +21,16 @@ public sealed record OccupancyRow(int ShareWeekId, int ShareId, string SearchCod
 
 /// <summary>A week the signed-in member owns, at its next occurrence.</summary>
 public sealed record MyWeek(int ShareWeekId, int House, int WeekNumber, int Year, DateOnly Start, DateOnly End,
-                            ArrivalStatus Status, string? Note, DateTime? UpdatedAtUtc, string? UpdatedBy);
+                            ArrivalStatus Status, string? Note, DateTime? UpdatedAtUtc, string? UpdatedBy,
+                            ArrivalNotice? Notice = null, CheckOutReport? CheckOut = null);
+
+/// <summary>What the arrival form (Ankomstanmälan) asks for, besides the week.</summary>
+public sealed record ArrivalDetails(string? GuestName, string? ContactEmail, string? ContactPhone, int? Guests,
+                                    string? CarRegistration, bool? Pets, int LinenSets, int FirewoodCartons, string? Message);
+
+/// <summary>What the check-out form (Utcheckning) asks for, besides the week.</summary>
+public sealed record CheckOutDetails(bool KeyReturned, bool FireplaceCleaned, bool EverythingPaid, bool FinalCleaningDone,
+                                     string? Message, string? GuestName, string? ContactEmail, string? ContactPhone);
 
 /// <summary>
 /// Who is coming which week (the old "Ankomstlista" report), plus the owners' own answers.
@@ -51,12 +61,16 @@ public class ArrivalService
         var notices = await db.ArrivalNotices.AsNoTracking()
             .Where(n => n.Year == year && ids.Contains(n.ShareWeekId))
             .ToDictionaryAsync(n => n.ShareWeekId, ct);
+        var checkOuts = await db.CheckOutReports.AsNoTracking()
+            .Where(c => c.Year == year && ids.Contains(c.ShareWeekId))
+            .ToDictionaryAsync(c => c.ShareWeekId, ct);
 
         return rows.Select(r =>
         {
             notices.TryGetValue(r.ShareWeekId, out var n);
+            checkOuts.TryGetValue(r.ShareWeekId, out var c);
             return new ArrivalRow(r.ShareWeekId, r.ShareId, r.SearchCode, r.House, r.WeekNumber, year, r.Owners,
-                n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy);
+                n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy, n, c);
         }).ToList();
     }
 
@@ -93,7 +107,35 @@ public class ArrivalService
     /// The member's own weeks at their next occurrence from <paramref name="today"/> (the current week
     /// counts until it ends), soonest first. Uses the member-scoped context, so only their shares appear.
     /// </summary>
-    public async Task<List<MyWeek>> GetMyWeeksAsync(AppDbContext db, DateOnly today, CancellationToken ct = default)
+    public Task<List<MyWeek>> GetMyWeeksAsync(AppDbContext db, DateOnly today, CancellationToken ct = default)
+    {
+        var (thisYear, thisWeek) = WeekOf(today);
+        return GetMyOccurrencesAsync(db, w => NextYearFor(w, thisYear, thisWeek) is { } y ? [y] : [], ct);
+    }
+
+    /// <summary>How long after a week has ended its guests can still check out.</summary>
+    public const int CheckOutDaysAfter = 14;
+
+    /// <summary>
+    /// The member's weeks that can be checked out now: the week has started (or starts within the
+    /// weekend before) and ended at most <see cref="CheckOutDaysAfter"/> days ago. Latest first.
+    /// </summary>
+    public async Task<List<MyWeek>> GetMyCheckOutWeeksAsync(AppDbContext db, DateOnly today, CancellationToken ct = default)
+    {
+        var (thisYear, _) = WeekOf(today);
+        var weeks = await GetMyOccurrencesAsync(db, w =>
+            new[] { thisYear - 1, thisYear }.Where(y => w <= WeeksIn(y) && CanCheckOut(y, w, today)), ct);
+        return weeks.OrderByDescending(w => w.Start).ThenBy(w => w.House).ToList();
+    }
+
+    private static bool CanCheckOut(int year, int week, DateOnly today)
+    {
+        var (start, end) = DatesOf(year, week);
+        return start.AddDays(-3) <= today && today <= end.AddDays(CheckOutDaysAfter);
+    }
+
+    private static async Task<List<MyWeek>> GetMyOccurrencesAsync(AppDbContext db, Func<int, IEnumerable<int>> yearsFor,
+                                                                  CancellationToken ct)
     {
         if (db.Scope.MemberId is null) return [];
 
@@ -104,26 +146,28 @@ public class ArrivalService
             .Distinct()
             .ToListAsync(ct);
 
-        var (thisYear, thisWeek) = WeekOf(today);
         var occurrences = shareWeeks
-            .Select(w => new { w, Year = NextYearFor(w.WeekNumber, thisYear, thisWeek) })
-            .Where(x => x.Year is not null)
+            .Where(w => w.WeekNumber is >= 1 and <= 53)
+            .SelectMany(w => yearsFor(w.WeekNumber).Select(y => new { w, Year = y }))
             .ToList();
 
-        var ids = occurrences.Select(x => x.w.Id).ToList();
-        var years = occurrences.Select(x => x.Year!.Value).Distinct().ToList();
+        var ids = occurrences.Select(x => x.w.Id).Distinct().ToList();
+        var years = occurrences.Select(x => x.Year).Distinct().ToList();
         var notices = await db.ArrivalNotices.AsNoTracking()
             .Where(n => ids.Contains(n.ShareWeekId) && years.Contains(n.Year))
+            .ToListAsync(ct);
+        var checkOuts = await db.CheckOutReports.AsNoTracking()
+            .Where(c => ids.Contains(c.ShareWeekId) && years.Contains(c.Year))
             .ToListAsync(ct);
 
         return occurrences
             .Select(x =>
             {
-                var year = x.Year!.Value;
-                var n = notices.FirstOrDefault(n => n.ShareWeekId == x.w.Id && n.Year == year);
-                var (start, end) = DatesOf(year, x.w.WeekNumber);
-                return new MyWeek(x.w.Id, x.w.House, x.w.WeekNumber, year, start, end,
-                    n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy);
+                var n = notices.FirstOrDefault(n => n.ShareWeekId == x.w.Id && n.Year == x.Year);
+                var c = checkOuts.FirstOrDefault(c => c.ShareWeekId == x.w.Id && c.Year == x.Year);
+                var (start, end) = DatesOf(x.Year, x.w.WeekNumber);
+                return new MyWeek(x.w.Id, x.w.House, x.w.WeekNumber, x.Year, start, end,
+                    n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy, n, c);
             })
             .OrderBy(w => w.Start).ThenBy(w => w.House)
             .ToList();
@@ -141,26 +185,14 @@ public class ArrivalService
     /// <summary>
     /// Records an answer. Staff can set any week; a member only weeks of shares they own and only
     /// until the week has ended. <see cref="ArrivalStatus.NotAnswered"/> removes the answer.
+    /// Arrival form details already stored are kept.
     /// </summary>
     public async Task SetAsync(AppDbContext db, int shareWeekId, int year, ArrivalStatus status, string? note,
                                string updatedBy, DateOnly today, CancellationToken ct = default)
     {
-        var shareWeek = await db.ShareWeeks.SingleOrDefaultAsync(w => w.Id == shareWeekId, ct)
-                        ?? throw new InvalidOperationException("Veckan finns inte.");
-        if (shareWeek.WeekNumber > WeeksIn(year)) throw new InvalidOperationException($"År {year} har ingen vecka {shareWeek.WeekNumber}.");
-
-        int? memberId = null;
-        if (!db.Scope.IsStaff)
-        {
-            memberId = db.Scope.MemberId ?? throw new UnauthorizedAccessException("Inte inloggad som medlem.");
-            var owns = await db.Ownerships.AnyAsync(o => o.ShareId == shareWeek.ShareId && o.Category != OwnerCategory.Excluded, ct);
-            if (!owns) throw new UnauthorizedAccessException("Du äger inte den här veckan.");
-            if (DatesOf(year, shareWeek.WeekNumber).End < today)
-                throw new InvalidOperationException("Veckan har redan varit.");
-        }
-
-        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        if (note?.Length > 200) note = note[..200];
+        var (shareWeek, memberId) = await AuthorizeAsync(db, shareWeekId, year, ct);
+        if (memberId is not null && DatesOf(year, shareWeek.WeekNumber).End < today)
+            throw new InvalidOperationException("Veckan har redan varit.");
 
         var existing = await db.ArrivalNotices.SingleOrDefaultAsync(n => n.ShareWeekId == shareWeekId && n.Year == year, ct);
         if (status == ArrivalStatus.NotAnswered)
@@ -169,17 +201,108 @@ public class ArrivalService
         }
         else
         {
-            if (existing is null)
-            {
-                existing = new ArrivalNotice { ShareWeekId = shareWeekId, ShareId = shareWeek.ShareId, Year = year };
-                db.ArrivalNotices.Add(existing);
-            }
+            existing = Upsert(db, existing, shareWeek, year);
             existing.Status = status;
-            existing.Note = note;
-            existing.UpdatedAtUtc = DateTime.UtcNow;
-            existing.UpdatedBy = updatedBy.Length > 120 ? updatedBy[..120] : updatedBy;
-            existing.UpdatedByMemberId = memberId;
+            existing.Note = Clean(note, 1000);
+            Stamp(existing, updatedBy, memberId);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Ankomstanmälan: marks the week as coming and stores the form. Same access rules as <see cref="SetAsync"/>.
+    /// </summary>
+    public async Task RegisterArrivalAsync(AppDbContext db, int shareWeekId, int year, ArrivalDetails d,
+                                           string updatedBy, DateOnly today, CancellationToken ct = default)
+    {
+        var (shareWeek, memberId) = await AuthorizeAsync(db, shareWeekId, year, ct);
+        if (memberId is not null && DatesOf(year, shareWeek.WeekNumber).End < today)
+            throw new InvalidOperationException("Veckan har redan varit.");
+        if (d.Guests is < 1 or > 30) throw new InvalidOperationException("Ange antal personer (1–30).");
+        if (d.LinenSets is < 0 or > 30) throw new InvalidOperationException("Ange antal linneset (0–30).");
+        if (d.FirewoodCartons is < 0 or > 30) throw new InvalidOperationException("Ange antal kartonger ved (0–30).");
+
+        var n = Upsert(db, await db.ArrivalNotices.SingleOrDefaultAsync(n => n.ShareWeekId == shareWeekId && n.Year == year, ct),
+                       shareWeek, year);
+        n.Status = ArrivalStatus.Coming;
+        n.Note = Clean(d.Message, 1000);
+        n.GuestName = Clean(d.GuestName, 120);
+        n.ContactEmail = Clean(d.ContactEmail, 100);
+        n.ContactPhone = Clean(d.ContactPhone, 30);
+        n.Guests = d.Guests;
+        n.CarRegistration = Clean(d.CarRegistration?.ToUpperInvariant(), 40);
+        n.Pets = d.Pets;
+        n.LinenSets = d.LinenSets;
+        n.FirewoodCartons = d.FirewoodCartons;
+        Stamp(n, updatedBy, memberId);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Utcheckning. Staff can report any week; a member only weeks of shares they own, from the weekend
+    /// before the week until <see cref="CheckOutDaysAfter"/> days after it. Sending again replaces the report.
+    /// </summary>
+    public async Task CheckOutAsync(AppDbContext db, int shareWeekId, int year, CheckOutDetails d,
+                                    string submittedBy, DateOnly today, CancellationToken ct = default)
+    {
+        var (shareWeek, memberId) = await AuthorizeAsync(db, shareWeekId, year, ct);
+        if (memberId is not null && !CanCheckOut(year, shareWeek.WeekNumber, today))
+            throw new InvalidOperationException("Utcheckning kan bara göras under veckan och upp till två veckor efter.");
+
+        var r = await db.CheckOutReports.SingleOrDefaultAsync(c => c.ShareWeekId == shareWeekId && c.Year == year, ct);
+        if (r is null)
+        {
+            r = new CheckOutReport { ShareWeekId = shareWeekId, ShareId = shareWeek.ShareId, Year = year };
+            db.CheckOutReports.Add(r);
+        }
+        r.KeyReturned = d.KeyReturned;
+        r.FireplaceCleaned = d.FireplaceCleaned;
+        r.EverythingPaid = d.EverythingPaid;
+        r.FinalCleaningDone = d.FinalCleaningDone;
+        r.Message = Clean(d.Message, 1000);
+        r.GuestName = Clean(d.GuestName, 120);
+        r.ContactEmail = Clean(d.ContactEmail, 100);
+        r.ContactPhone = Clean(d.ContactPhone, 30);
+        r.SubmittedAtUtc = DateTime.UtcNow;
+        r.SubmittedBy = Clean(submittedBy, 120);
+        r.SubmittedByMemberId = memberId;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Loads the share-week and checks the caller may act on it. Returns the member id, or null for staff.</summary>
+    private static async Task<(ShareWeek ShareWeek, int? MemberId)> AuthorizeAsync(AppDbContext db, int shareWeekId, int year,
+                                                                                   CancellationToken ct)
+    {
+        var shareWeek = await db.ShareWeeks.SingleOrDefaultAsync(w => w.Id == shareWeekId, ct)
+                        ?? throw new InvalidOperationException("Veckan finns inte.");
+        if (shareWeek.WeekNumber > WeeksIn(year)) throw new InvalidOperationException($"År {year} har ingen vecka {shareWeek.WeekNumber}.");
+        if (db.Scope.IsStaff) return (shareWeek, null);
+
+        var memberId = db.Scope.MemberId ?? throw new UnauthorizedAccessException("Inte inloggad som medlem.");
+        var owns = await db.Ownerships.AnyAsync(o => o.ShareId == shareWeek.ShareId && o.Category != OwnerCategory.Excluded, ct);
+        if (!owns) throw new UnauthorizedAccessException("Du äger inte den här veckan.");
+        return (shareWeek, memberId);
+    }
+
+    private static ArrivalNotice Upsert(AppDbContext db, ArrivalNotice? existing, ShareWeek shareWeek, int year)
+    {
+        if (existing is not null) return existing;
+        existing = new ArrivalNotice { ShareWeekId = shareWeek.Id, ShareId = shareWeek.ShareId, Year = year };
+        db.ArrivalNotices.Add(existing);
+        return existing;
+    }
+
+    private static void Stamp(ArrivalNotice n, string updatedBy, int? memberId)
+    {
+        n.UpdatedAtUtc = DateTime.UtcNow;
+        n.UpdatedBy = Clean(updatedBy, 120);
+        n.UpdatedByMemberId = memberId;
+    }
+
+    private static string? Clean(string? s, int max)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        s = s.Trim();
+        return s.Length > max ? s[..max] : s;
     }
 }
