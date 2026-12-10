@@ -15,11 +15,17 @@
 
 <PageTitle>Logga in</PageTitle>
 
-<h1>Logga in</h1>
+<div class="fs-auth-header">
+    <img src="img/lodjuret.webp" alt="" width="64" height="62" />
+    <div>
+        <h1>Logga in</h1>
+        <p>Brf Fjällsätern, Tänndalen</p>
+    </div>
+</div>
 <StatusMessage Message="@errorMessage" />
 <div class="row">
     <div class="col-lg-5 mb-4">
-        <section>
+        <section class="fs-card">
             <h2>Medlemmar</h2>
             <p>Logga in med Mobilt BankID för att se dina andelar, veckor och fakturor.</p>
             @if (BankId.IsConfigured)
@@ -37,8 +43,8 @@
             }
         </section>
     </div>
-    <div class="col-lg-5 offset-lg-1">
-        <section>
+    <div class="col-lg-5 offset-lg-1 mb-4">
+        <section class="fs-card">
             <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
                 <DataAnnotationsValidator />
                 <h2>Administratörer</h2>
