@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<ShareWeek> ShareWeeks => Set<ShareWeek>();
     public DbSet<Week> Weeks => Set<Week>();
     public DbSet<Ownership> Ownerships => Set<Ownership>();
+    public DbSet<OwnershipTransfer> OwnershipTransfers => Set<OwnershipTransfer>();
     public DbSet<FeeYear> FeeYears => Set<FeeYear>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Contact> Contacts => Set<Contact>();
@@ -114,6 +115,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(o => o.PriceText).HasMaxLength(60);
             e.Property(o => o.Price).HasPrecision(12, 2);
             e.HasQueryFilter(o => ScopeIsStaff || o.MemberId == ScopeMemberId);
+        });
+
+        b.Entity<OwnershipTransfer>(e =>
+        {
+            // History only: no foreign keys, so it survives changes to members and shares.
+            e.ToTable("OwnershipTransfers");
+            e.HasIndex(t => t.ShareId);
+            e.HasIndex(t => t.FromMemberId);
+            e.HasIndex(t => t.ToMemberId);
+            e.Property(t => t.SearchCode).HasMaxLength(20);
+            e.Property(t => t.FromName).HasMaxLength(130);
+            e.Property(t => t.ToName).HasMaxLength(130);
+            e.Property(t => t.PriceText).HasMaxLength(60);
+            e.Property(t => t.Price).HasPrecision(12, 2);
+            e.Property(t => t.Note).HasMaxLength(200);
+            e.Property(t => t.RecordedBy).HasMaxLength(256);
+            e.HasQueryFilter(t => ScopeIsStaff);
         });
 
         b.Entity<FeeYear>(e =>
