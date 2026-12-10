@@ -38,7 +38,7 @@ public static class SpirisCustomers
     public sealed record MatchOutcome(List<Match> Matches, List<int> Unmatched, List<int> Ambiguous, List<int> AlreadyLinked, List<int> LinkMissing);
 
     /// <summary>The pure matching step, separate from the database for testing.</summary>
-    public static MatchOutcome Match(IReadOnlyList<MemberKey> members, IReadOnlyList<SpirisCustomer> customers)
+    public static MatchOutcome FindMatches(IReadOnlyList<MemberKey> members, IReadOnlyList<SpirisCustomer> customers)
     {
         var byId = customers.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var taken = members.Where(m => m.LinkedCustomerId != null).Select(m => m.LinkedCustomerId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -100,7 +100,7 @@ public static class SpirisCustomers
         // Customers already linked to former members are taken too.
         var formerLinks = await db.Members.Where(m => m.Status != MemberStatus.Active && m.SpirisCustomerId != null)
             .Select(m => new MemberKey(m.Id, m.MemberCode, null, m.SpirisCustomerId)).ToListAsync(ct);
-        var outcome = Match([.. keys, .. formerLinks], customers);
+        var outcome = FindMatches([.. keys, .. formerLinks], customers);
         var byId = members.ToDictionary(m => m.Id);
         var customerById = customers.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         string Label(int id) => byId.TryGetValue(id, out var m) ? $"{m.LastName} {m.FirstName} ({m.MemberCode})".Trim() : id.ToString();
