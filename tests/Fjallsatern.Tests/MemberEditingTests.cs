@@ -103,9 +103,9 @@ public class MemberEditingTests
             var anna = await db.Members.SingleAsync(x => x.Id == t.AnnaId);
             anna.Phone = "0701234567";
             anna.PersonalNumberEncrypted = Protector.Encrypt("680202-0575");
-            // Anna gets a second share in house 2, weeks 3 and 4.
+            // Anna gets a second share in house 2, weeks 1 and 2.
             var s3 = new Share { Id = 103, House = 2, SearchCode = "0203000000", WeekCount = 2 };
-            s3.Weeks.AddRange([new ShareWeek { House = 2, WeekNumber = 4 }, new ShareWeek { House = 2, WeekNumber = 3 }]);
+            s3.Weeks.AddRange([new ShareWeek { House = 2, WeekNumber = 2 }, new ShareWeek { House = 2, WeekNumber = 1 }]);
             db.Shares.Add(s3);
             db.Ownerships.Add(new Ownership { MemberId = anna.Id, Share = s3, SearchCode = s3.SearchCode,
                                               Category = OwnerCategory.Invoiced, Price = 7000, PurchasedOn = new DateOnly(2024, 1, 24) });
@@ -116,7 +116,7 @@ public class MemberEditingTests
         var active = await MemberRegister.LoadAsync(read, new MemberFilter());
         Assert.Equal(new[] { "annaa", "annaa" }, active.Select(r => r.Code));
         Assert.Equal(new int?[] { 1, 2 }, active.Select(r => r.House));
-        Assert.Equal("3, 4", active[1].Weeks);
+        Assert.Equal("1, 2", active[1].Weeks);
         var all = await MemberRegister.LoadAsync(read, new MemberFilter(ShowFormer: true));
         Assert.Equal(3, all.Count);
         Assert.Empty(await MemberRegister.LoadAsync(read, new MemberFilter(Search: "bertil")));
