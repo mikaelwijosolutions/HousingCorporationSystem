@@ -30,7 +30,7 @@ public class ShareMarketTests
 
         var reg = await market.RegisterInterestAsync(t.BertilId, listing.Id, null, "140 000", "Hej!");
         Ok(reg);
-        Assert.Equal([t.AnnaId], reg.Event!.NotifyMemberIds);
+        Assert.Equal(new[] { t.AnnaId }, reg.Event!.NotifyMemberIds);
 
         var (mine, _) = await market.MineAsync(t.AnnaId);
         var interest = Assert.Single(Assert.Single(mine).Interests);
@@ -106,7 +106,7 @@ public class ShareMarketTests
 
         var withdrawn = await market.WithdrawListingAsync(t.AnnaId, listingId);
         Ok(withdrawn);
-        Assert.Equal([t.BertilId], withdrawn.Event!.NotifyMemberIds);
+        Assert.Equal(new[] { t.BertilId }, withdrawn.Event!.NotifyMemberIds);
 
         using var check = t.Factory.Create(DataScope.Staff);
         Assert.Equal(InterestStatus.Cancelled, (await check.ShareInterests.SingleAsync()).Status);
