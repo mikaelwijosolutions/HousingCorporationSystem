@@ -24,7 +24,7 @@
     @if (fee is not null)
     {
         <MudGrid Class="mt-2">
-            <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" Date="due" DateChanged="d => due = d" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" DateFormat="yyyy-MM-dd" Date="due" DateChanged="d => due = d" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="6" sm="3">
                 <MudStack Row="true" AlignItems="AlignItems.End" Spacing="1">
                     <MudNumericField Value="fee.PricePerWeek" Label="Pris per vecka (kr)" Format="N0" ReadOnly="true" />
