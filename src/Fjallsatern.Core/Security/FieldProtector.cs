@@ -73,6 +73,21 @@ public sealed class AesGcmFieldProtector : IFieldProtector
     }
 }
 
+public static class FieldProtectorExtensions
+{
+    public const string Unreadable = "(kan inte läsas)";
+
+    /// <summary>
+    /// Decrypts for display. A value encrypted with another key (or damaged) gives <see cref="Unreadable"/>
+    /// instead of an exception, so one bad row can't break a page.
+    /// </summary>
+    public static string? DecryptForDisplay(this IFieldProtector protector, string? cipher)
+    {
+        try { return protector.Decrypt(cipher); }
+        catch (Exception ex) when (ex is CryptographicException or FormatException) { return Unreadable; }
+    }
+}
+
 public static class PersonalNumber
 {
     /// <summary>

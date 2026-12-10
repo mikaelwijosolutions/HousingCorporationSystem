@@ -41,8 +41,8 @@ public sealed class MemberEdit
         IsBoardMember = m.IsBoardMember,
         IsFormer = m.Status == MemberStatus.Former,
         IncludeSensitive = protector is not null,
-        PersonalNumber = protector?.Decrypt(m.PersonalNumberEncrypted),
-        BankAccount = protector?.Decrypt(m.BankAccountEncrypted),
+        PersonalNumber = protector?.DecryptForDisplay(m.PersonalNumberEncrypted),
+        BankAccount = protector?.DecryptForDisplay(m.BankAccountEncrypted),
     };
 }
 
@@ -72,7 +72,8 @@ public static class MemberEditing
             errors.Add("E-postadressen är inte giltig.");
         if (edit.IncludeSensitive)
         {
-            if (!string.IsNullOrWhiteSpace(edit.PersonalNumber) && PersonalNumber.Normalise(edit.PersonalNumber) is null)
+            if (!string.IsNullOrWhiteSpace(edit.PersonalNumber) && edit.PersonalNumber != FieldProtectorExtensions.Unreadable
+                && PersonalNumber.Normalise(edit.PersonalNumber) is null)
                 errors.Add("Personnumret ska ha 10 eller 12 siffror, t.ex. 680202-0575.");
             CheckLength(errors, "Konto", edit.BankAccount, 100);
         }
@@ -99,13 +100,13 @@ public static class MemberEditing
         if (edit.IncludeSensitive)
         {
             var pn = Clean(edit.PersonalNumber);
-            if (pn != protector.Decrypt(member.PersonalNumberEncrypted))
+            if (pn != FieldProtectorExtensions.Unreadable && pn != protector.DecryptForDisplay(member.PersonalNumberEncrypted))
             {
                 member.PersonalNumberEncrypted = protector.Encrypt(pn);
                 member.PersonalNumberLookup = protector.PersonalNumberLookup(pn);
             }
             var account = Clean(edit.BankAccount);
-            if (account != protector.Decrypt(member.BankAccountEncrypted))
+            if (account != FieldProtectorExtensions.Unreadable && account != protector.DecryptForDisplay(member.BankAccountEncrypted))
                 member.BankAccountEncrypted = protector.Encrypt(account);
         }
         await db.SaveChangesAsync(ct);
