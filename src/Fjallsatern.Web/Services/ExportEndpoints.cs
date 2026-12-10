@@ -21,12 +21,12 @@ public static class ExportEndpoints
     public static void MapExportEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(MembersPath, async (string? search, bool? former, bool? review, HttpContext ctx,
-                                       ScopedDbContextFactory factory, ILogger<ExportLog> logger) =>
+                                       ScopedDbContextFactory factory, Fjallsatern.Core.Security.IFieldProtector protector, ILogger<ExportLog> logger) =>
             {
                 await using var db = await factory.CreateAsync(MemberData.ScopeFor(ctx.User), ctx.RequestAborted);
                 var filter = new MemberFilter(search, former == true, review == true);
-                var rows = await MemberRegister.LoadAsync(db, filter, ctx.RequestAborted);
-                logger.LogInformation("Audit: {User} exported the member register ({Count} members, filter {Filter})",
+                var rows = await MemberRegister.LoadAsync(db, filter, protector, ctx.RequestAborted);
+                logger.LogInformation("Audit: {User} exported the member register ({Count} rows, filter {Filter})",
                                       ctx.User.Identity?.Name, rows.Count, filter);
                 ctx.Response.Headers.CacheControl = "no-store";
                 return Results.File(MemberRegister.ToExcel(rows),

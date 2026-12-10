@@ -1,13 +1,17 @@
 @page "/admin/medlemmar"
 @attribute [Authorize(Policy = Policies.Admin)]
+@using Fjallsatern.Core.Security
 @inject MemberData Data
+@inject Fjallsatern.Core.Security.IFieldProtector Protector
+@inject AuthenticationStateProvider Auth
+@inject ILogger<Members> Logger
 
 <PageTitle>Medlemmar</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Medlemmar</MudText>
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
-    <MudTextField @bind-Value="search" Label="Sök namn, ägar-id eller ort" Immediate="true" DebounceInterval="300"
+    <MudTextField @bind-Value="search" Label="Sök namn, ägar-id, ort eller personnummer" Immediate="true" DebounceInterval="300"
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
     <MudSwitch @bind-Value="showFormer" Label="Visa tidigare medlemmar" Color="Color.Primary" />
     <MudSwitch @bind-Value="onlyReview" Label="Endast att granska" Color="Color.Warning" />
@@ -24,6 +28,7 @@
     <Columns>
         <PropertyColumn Property="r => r.Code" Title="Ägar-id" />
         <PropertyColumn Property="r => r.Name" Title="Namn" />
+        <PropertyColumn Property="r => r.PersonalNumber" Title="Personnummer" />
         <PropertyColumn Property="r => r.PostalAddress" Title="Ort" />
         <PropertyColumn Property="r => r.Shares" Title="Andelar" />
         <TemplateColumn Title="" Sortable="false">
@@ -43,7 +48,7 @@
 </MudDataGrid>
 
 @code {
-    private sealed record Row(int Id, string Code, string Name, string? PostalAddress, int Shares, bool Former, bool Board, bool NeedsReview);
+    private sealed record Row(int Id, string Code, string Name, string? PersonalNumber, string? PostalAddress, int Shares, bool Former, bool Board, bool NeedsReview);
 
     private List<Row>? rows;
     private string? search;
@@ -57,18 +62,26 @@
         get
         {
             var f = Filter;
-            return (rows ?? []).Where(r => f.Matches(r.Name, r.Code, r.PostalAddress, r.Former, r.NeedsReview));
+            return (rows ?? []).Where(r => f.Matches(r.Name, r.Code, r.PostalAddress, r.Former, r.NeedsReview, r.PersonalNumber));
         }
     }
 
     protected override async Task OnInitializedAsync()
     {
         await using var db = await Data.OpenAsync();
-        rows = await db.Members.AsNoTracking()
+        var list = await db.Members.AsNoTracking()
             .OrderBy(m => m.LastName).ThenBy(m => m.FirstName)
-            .Select(m => new Row(m.Id, m.MemberCode, (m.LastName + " " + m.FirstName).Trim(), m.PostalAddress,
-                                 m.Ownerships.Count, m.Status == MemberStatus.Former, m.IsBoardMember,
-                                 m.Ownerships.Any(o => o.NeedsReview)))
+            .Select(m => new
+            {
+                m.Id, m.MemberCode, Name = (m.LastName + " " + m.FirstName).Trim(), m.PersonalNumberEncrypted, m.PostalAddress,
+                Shares = m.Ownerships.Count, Former = m.Status == MemberStatus.Former, m.IsBoardMember,
+                NeedsReview = m.Ownerships.Any(o => o.NeedsReview),
+            })
             .ToListAsync();
+        // Systemadmin and Administratör see personnummer in the list (Mikael, 2026-12-10); logged for audit.
+        rows = list.Select(m => new Row(m.Id, m.MemberCode, m.Name, Protector.DecryptForDisplay(m.PersonalNumberEncrypted),
+                                        m.PostalAddress, m.Shares, m.Former, m.IsBoardMember, m.NeedsReview)).ToList();
+        Logger.LogInformation("Audit: {User} viewed the member list with personnummer",
+                              (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name);
     }
 }

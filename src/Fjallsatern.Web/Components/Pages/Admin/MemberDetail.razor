@@ -1,5 +1,6 @@
 @page "/admin/medlemmar/{Id:int}"
 @attribute [Authorize(Policy = Policies.Admin)]
+@using Fjallsatern.Core.Security
 @inject MemberData Data
 @inject Fjallsatern.Core.Security.IFieldProtector Protector
 @inject ILogger<MemberDetail> Logger
@@ -73,20 +74,14 @@ else
                 {
                     <MudSimpleTable Dense="true" Bordered="false">
                         <tbody>
-                            <tr><td>Personnummer</td><td>
-                                @if (personalNumber is null)
-                                {
-                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Reveal" Disabled="!isAdmin">Visa</MudButton>
-                                }
-                                else { @personalNumber }
-                            </td></tr>
+                            <tr><td>Personnummer</td><td>@personalNumber</td></tr>
                             <tr><td>c/o</td><td>@member.CareOf</td></tr>
                             <tr><td>Adress</td><td>@member.StreetAddress<br />@member.PostalAddress</td></tr>
                             <tr><td>E-post</td><td>@member.Email</td></tr>
                             <tr><td>Telefon</td><td>@member.Phone</td></tr>
                             <tr><td>Arbete</td><td>@member.WorkPhone</td></tr>
                             <tr><td>Mobil</td><td>@member.MobilePhone</td></tr>
-                            <tr><td>Konto</td><td>@(bankAccount ?? (member.BankAccountEncrypted is null ? "" : "••••"))</td></tr>
+                            <tr><td>Konto</td><td>@(isAdmin ? bankAccount : member.BankAccountEncrypted is null ? "" : "••••")</td></tr>
                             <tr><td>Styrelsen</td><td>@(member.IsBoardMember ? "Ja" : "Nej")</td></tr>
                         </tbody>
                     </MudSimpleTable>
@@ -207,7 +202,8 @@ else
     protected override async Task OnParametersSetAsync()
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
-        // Personnummer and bank account stay Systemadmin-only; Administratör may change the other fields.
+        // Systemadmin and Administratör see personnummer (Mikael, 2026-12-10). Bank account, and changing
+        // either of them, stays Systemadmin-only; Administratör may change the other fields.
         isAdmin = user.IsInRole(Roles.SystemAdmin);
         canWrite = Roles.IsAdministrator(user.IsInRole);
         await LoadAsync();
@@ -220,15 +216,13 @@ else
             .Include(m => m.Ownerships).ThenInclude(o => o.Share).ThenInclude(s => s!.Weeks)
             .SingleOrDefaultAsync(m => m.Id == Id);
         if (isAdmin && member is not null) account = await Staff.ForMemberAsync(member.Id);
+        if (member is not null && canWrite)
+        {
+            personalNumber = Protector.DecryptForDisplay(member.PersonalNumberEncrypted) ?? "(saknas)";
+            bankAccount = isAdmin ? Protector.DecryptForDisplay(member.BankAccountEncrypted) : null;
+            await AuditAsync("viewed");
+        }
         loaded = true;
-    }
-
-    private async Task Reveal()
-    {
-        if (!isAdmin || member is null) return;
-        await AuditAsync("viewed");
-        personalNumber = Protector.Decrypt(member.PersonalNumberEncrypted) ?? "(saknas)";
-        bankAccount = Protector.Decrypt(member.BankAccountEncrypted);
     }
 
     private async Task AuditAsync(string what) =>
