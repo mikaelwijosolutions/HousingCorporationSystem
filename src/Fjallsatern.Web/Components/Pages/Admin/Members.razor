@@ -11,6 +11,13 @@
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
     <MudSwitch @bind-Value="showFormer" Label="Visa tidigare medlemmar" Color="Color.Primary" />
     <MudSwitch @bind-Value="onlyReview" Label="Endast att granska" Color="Color.Warning" />
+    <MudSpacer />
+    <AuthorizeView Policy="@Policies.Export">
+        <MudTooltip Text="Laddar ner de medlemmar som listan visar nu som en Excel-tabell med filter på varje kolumn">
+            <MudButton Href="@ExportEndpoints.MembersUrl(Filter)" download="" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Download" Style="white-space:nowrap">Exportera till Excel</MudButton>
+        </MudTooltip>
+    </AuthorizeView>
 </MudStack>
 
 <MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="25" Loading="rows is null" SortMode="SortMode.Single">
@@ -43,13 +50,16 @@
     private bool showFormer;
     private bool onlyReview;
 
-    private IEnumerable<Row> Filtered => (rows ?? [])
-        .Where(r => showFormer || !r.Former)
-        .Where(r => !onlyReview || r.NeedsReview)
-        .Where(r => string.IsNullOrWhiteSpace(search)
-                    || r.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                    || r.Code.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                    || (r.PostalAddress?.Contains(search, StringComparison.CurrentCultureIgnoreCase) ?? false));
+    private MemberFilter Filter => new(search, showFormer, onlyReview);
+
+    private IEnumerable<Row> Filtered
+    {
+        get
+        {
+            var f = Filter;
+            return (rows ?? []).Where(r => f.Matches(r.Name, r.Code, r.PostalAddress, r.Former, r.NeedsReview));
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

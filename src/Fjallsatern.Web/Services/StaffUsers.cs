@@ -54,6 +54,20 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             .ToList();
     }
 
+    /// <summary>The user linked to the member, if any (a BankID login or an invited user).</summary>
+    public async Task<StaffUser?> ForMemberAsync(int memberId)
+    {
+        await RequireSystemAdminAsync();
+        await using var scope = scopes.CreateAsyncScope();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var u = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.MemberId == memberId);
+        if (u is null) return null;
+        var roles = (await um.GetRolesAsync(u)).Where(r => Roles.Staff.Any(s => s.Role == r)).ToHashSet();
+        return new StaffUser(u.Id, u.Email ?? u.UserName ?? u.Id, roles, u.LockoutEnd > DateTimeOffset.UtcNow, u.TwoFactorEnabled,
+                             u.MemberId, null, u.PasswordHash != null);
+    }
+
     /// <summary>Members whose name or Ägar-id matches, for linking a user to a share owner.</summary>
     public async Task<List<MemberOption>> SearchMembersAsync(string? text, CancellationToken ct = default)
     {

@@ -4,6 +4,9 @@
 @inject Fjallsatern.Core.Security.IFieldProtector Protector
 @inject ILogger<MemberDetail> Logger
 @inject AuthenticationStateProvider Auth
+@inject StaffUsers Staff
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
 <PageTitle>Medlem</PageTitle>
 
@@ -23,27 +26,136 @@ else
     <MudGrid>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-4">
-                <MudText Typo="Typo.h6">Uppgifter</MudText>
-                <MudSimpleTable Dense="true" Bordered="false">
-                    <tbody>
-                        <tr><td>Personnummer</td><td>
-                            @if (personalNumber is null)
-                            {
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Reveal" Disabled="!isAdmin">Visa</MudButton>
-                            }
-                            else { @personalNumber }
-                        </td></tr>
-                        <tr><td>c/o</td><td>@member.CareOf</td></tr>
-                        <tr><td>Adress</td><td>@member.StreetAddress<br />@member.PostalAddress</td></tr>
-                        <tr><td>E-post</td><td>@member.Email</td></tr>
-                        <tr><td>Telefon</td><td>@member.Phone</td></tr>
-                        <tr><td>Arbete</td><td>@member.WorkPhone</td></tr>
-                        <tr><td>Mobil</td><td>@member.MobilePhone</td></tr>
-                        <tr><td>Konto</td><td>@(bankAccount ?? (member.BankAccountEncrypted is null ? "" : "••••"))</td></tr>
-                        <tr><td>Styrelsen</td><td>@(member.IsBoardMember ? "Ja" : "Nej")</td></tr>
-                    </tbody>
-                </MudSimpleTable>
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.h6">Uppgifter</MudText>
+                    <MudSpacer />
+                    @if (canWrite && edit is null)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Edit" OnClick="StartEdit">Redigera</MudButton>
+                    }
+                </MudStack>
+                @if (edit is not null)
+                {
+                    <MudGrid Spacing="2" Class="mt-1">
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.MemberCode" Label="Ägar-id" MaxLength="20" /></MudItem>
+                        @if (edit.IncludeSensitive)
+                        {
+                            <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.PersonalNumber" Label="Personnummer" HelperText="ÅÅMMDD-NNNN" /></MudItem>
+                        }
+                        <MudItem xs="12"><MudTextField @bind-Value="edit.CareOf" Label="c/o" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="edit.StreetAddress" Label="Adress" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100" /></MudItem>
+                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" /></MudItem>
+                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.WorkPhone" Label="Arbete" MaxLength="30" /></MudItem>
+                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
+                        @if (edit.IncludeSensitive)
+                        {
+                            <MudItem xs="12"><MudTextField @bind-Value="edit.BankAccount" Label="Konto" /></MudItem>
+                        }
+                        <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsBoardMember" Label="Sitter i styrelsen" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsFormer" Label="Tidigare medlem" /></MudItem>
+                        @if (!edit.IncludeSensitive)
+                        {
+                            <MudItem xs="12"><MudText Typo="Typo.caption">Personnummer och konto kan bara ändras av Systemadmin.</MudText></MudItem>
+                        }
+                        <MudItem xs="12">
+                            <MudStack Row="true">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="busy">Spara</MudButton>
+                                <MudButton Variant="Variant.Text" OnClick="CancelEdit" Disabled="busy">Avbryt</MudButton>
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Bordered="false">
+                        <tbody>
+                            <tr><td>Personnummer</td><td>
+                                @if (personalNumber is null)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Reveal" Disabled="!isAdmin">Visa</MudButton>
+                                }
+                                else { @personalNumber }
+                            </td></tr>
+                            <tr><td>c/o</td><td>@member.CareOf</td></tr>
+                            <tr><td>Adress</td><td>@member.StreetAddress<br />@member.PostalAddress</td></tr>
+                            <tr><td>E-post</td><td>@member.Email</td></tr>
+                            <tr><td>Telefon</td><td>@member.Phone</td></tr>
+                            <tr><td>Arbete</td><td>@member.WorkPhone</td></tr>
+                            <tr><td>Mobil</td><td>@member.MobilePhone</td></tr>
+                            <tr><td>Konto</td><td>@(bankAccount ?? (member.BankAccountEncrypted is null ? "" : "••••"))</td></tr>
+                            <tr><td>Styrelsen</td><td>@(member.IsBoardMember ? "Ja" : "Nej")</td></tr>
+                        </tbody>
+                    </MudSimpleTable>
+                }
             </MudPaper>
+
+            @if (isAdmin)
+            {
+                <MudPaper Class="pa-4 mt-4">
+                    <MudText Typo="Typo.h6">Användarkonto</MudText>
+                    @if (account is not null)
+                    {
+                        if (account.Email.Contains('@'))
+                        {
+                            <MudText>
+                                Kopplad till <b>@account.Email</b>
+                                @if (account.Locked) { <MudChip T="string" Size="Size.Small" Color="Color.Error">Spärrad</MudChip> }
+                                @if (!account.HasPassword) { <MudChip T="string" Size="Size.Small" Color="Color.Info">Inbjuden</MudChip> }
+                            </MudText>
+                            if (account.Roles.Count > 0)
+                            {
+                                <MudText Typo="Typo.body2">Behörigheter: @string.Join(", ", account.Roles.Select(Roles.Label))</MudText>
+                            }
+                            <MudText Typo="Typo.body2" Class="mt-2">Ändra behörigheter eller koppla loss under <MudLink Href="admin/anvandare">Användare</MudLink>.</MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2">Medlemmen har loggat in med BankID. Bjuder du in en användare här ersätter den BankID-kontot, och nästa BankID-inloggning hamnar i den nya användaren.</MudText>
+                        }
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">Ingen användare är kopplad till medlemmen. Medlemmen kan ändå logga in med BankID om personnumret finns registrerat.</MudText>
+                    }
+                    @if (account is null || !account.Email.Contains('@'))
+                    {
+                        if (!inviting)
+                        {
+                            <MudButton Class="mt-2" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
+                                       OnClick="StartInvite">Lägg till användare</MudButton>
+                        }
+                        else
+                        {
+                            <MudTextField @bind-Value="inviteEmail" Label="E-post" InputType="InputType.Email" Class="mt-2"
+                                          HelperText="Användaren får en inbjudan och väljer själv sitt lösenord" />
+                            <MudText Typo="Typo.body2" Class="mt-3">Behörigheter (valfritt, för styrelse och administratörer):</MudText>
+                            <MudStack Row="true" Wrap="Wrap.Wrap">
+                                @foreach (var p in Roles.Staff)
+                                {
+                                    <MudTooltip Text="@p.Description">
+                                        <MudCheckBox T="bool" Value="inviteRoles.Contains(p.Role)" ValueChanged="v => ToggleRole(p.Role, v)" Label="@p.Label" />
+                                    </MudTooltip>
+                                }
+                            </MudStack>
+                            <MudStack Row="true" Class="mt-2">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Invite" Disabled="busy || string.IsNullOrWhiteSpace(inviteEmail)">Skicka inbjudan</MudButton>
+                                <MudButton Variant="Variant.Text" OnClick="() => inviting = false" Disabled="busy">Avbryt</MudButton>
+                            </MudStack>
+                        }
+                    }
+                    @if (inviteLink is not null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Class="mt-3" ShowCloseIcon="true" CloseIconClicked="() => inviteLink = null">
+                            E-post är inte inställd, eller kunde inte skickas. Skicka den här länken till användaren själv. Den gäller i ett dygn:<br />
+                            <code style="word-break:break-all">@inviteLink</code>
+                        </MudAlert>
+                    }
+                </MudPaper>
+            }
         </MudItem>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-4">
@@ -80,26 +192,115 @@ else
     private Member? member;
     private bool loaded;
     private bool isAdmin;
+    private bool canWrite;
+    private bool busy;
     private string? personalNumber;
     private string? bankAccount;
+    private MemberEdit? edit;
+
+    private StaffUsers.StaffUser? account;
+    private bool inviting;
+    private string? inviteEmail;
+    private HashSet<string> inviteRoles = [];
+    private string? inviteLink;
 
     protected override async Task OnParametersSetAsync()
     {
-        // Personnummer and bank account stay Systemadmin-only, as before.
-        isAdmin = (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.SystemAdmin);
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        // Personnummer and bank account stay Systemadmin-only, as before. Skriva may change the other fields.
+        isAdmin = user.IsInRole(Roles.SystemAdmin);
+        canWrite = isAdmin || user.IsInRole(Roles.Write);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         await using var db = await Data.OpenAsync();
         member = await db.Members.AsNoTracking()
             .Include(m => m.Ownerships).ThenInclude(o => o.Share).ThenInclude(s => s!.Weeks)
             .SingleOrDefaultAsync(m => m.Id == Id);
+        if (isAdmin && member is not null) account = await Staff.ForMemberAsync(member.Id);
         loaded = true;
     }
 
     private async Task Reveal()
     {
         if (!isAdmin || member is null) return;
-        var user = (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name;
-        Logger.LogInformation("Audit: {User} viewed personnummer and account of member {MemberId}", user, member.Id);
+        await AuditAsync("viewed");
         personalNumber = Protector.Decrypt(member.PersonalNumberEncrypted) ?? "(saknas)";
         bankAccount = Protector.Decrypt(member.BankAccountEncrypted);
+    }
+
+    private async Task AuditAsync(string what) =>
+        Logger.LogInformation("Audit: {User} {What} personnummer and account of member {MemberId}",
+                              (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name, what, member?.Id);
+
+    private async Task StartEdit()
+    {
+        if (!canWrite || member is null) return;
+        if (isAdmin) await AuditAsync("opened for editing");
+        edit = MemberEdit.From(member, isAdmin ? Protector : null);
+    }
+
+    private void CancelEdit() => edit = null;
+
+    private async Task Save()
+    {
+        if (edit is null || member is null) return;
+        // Checked again here: the button is hidden, but the circuit could still call this.
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!user.IsInRole(Roles.SystemAdmin) && !user.IsInRole(Roles.Write)) return;
+        edit.IncludeSensitive = user.IsInRole(Roles.SystemAdmin);
+        busy = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var errors = await MemberEditing.SaveAsync(db, Protector, member.Id, edit);
+            if (errors.Count > 0)
+            {
+                foreach (var e in errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} changed member {MemberId}", user.Identity?.Name, member.Id);
+            Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
+            edit = null;
+            personalNumber = null;
+            bankAccount = null;
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private void StartInvite()
+    {
+        inviting = true;
+        inviteEmail = member?.Email;
+        inviteRoles = [];
+        inviteLink = null;
+    }
+
+    private void ToggleRole(string role, bool on)
+    {
+        if (on) inviteRoles.Add(role); else inviteRoles.Remove(role);
+    }
+
+    private async Task Invite()
+    {
+        if (member is null || string.IsNullOrWhiteSpace(inviteEmail)) return;
+        busy = true;
+        try
+        {
+            var email = inviteEmail.Trim();
+            var r = await Staff.InviteAsync(email, inviteRoles, member.Id, Nav.BaseUri);
+            if (r.Sent) Snackbar.Add($"En inbjudan har skickats till {email}.", Severity.Success);
+            else if (!r.Result.Succeeded) Snackbar.Add(string.Join(" ", r.Result.Errors.Select(e => e.Description)), Severity.Error);
+            inviteLink = r.Link;
+            if (r.Result.Succeeded || r.Link is not null)
+            {
+                inviting = false;
+                account = await Staff.ForMemberAsync(member.Id);
+            }
+        }
+        finally { busy = false; }
     }
 }

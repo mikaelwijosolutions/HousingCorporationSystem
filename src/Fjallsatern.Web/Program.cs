@@ -183,6 +183,7 @@ app.MapRazorComponents<App>()
 
 app.MapAdditionalIdentityEndpoints();
 app.MapIntegrationEndpoints();
+app.MapExportEndpoints();
 
 app.Run();
 return 0;
