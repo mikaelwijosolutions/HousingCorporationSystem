@@ -128,11 +128,13 @@ Same setup as the Skumpa project.
 
    | Kind | Name | Value |
    | --- | --- | --- |
-   | Variable | `SIMPLY_SERVER` | Web Deploy server, e.g. `nt38.unoeuro.com` |
-   | Variable | `SIMPLY_USERNAME` | Web Deploy / FTP user, usually the domain, e.g. `wijosolutions.se` |
-   | Variable | `SIMPLY_SITE` | `hcs.wijosolutions.se` |
-   | Secret | `SIMPLY_PASSWORD` | the Web Deploy / FTP password |
+   | Variable | `APP_SITE_PRODUCTION` | `hcs.wijosolutions.se` |
+   | Variable | `MSDEPLOY_SERVER` | Web Deploy server, e.g. `nt38.unoeuro.com` |
+   | Variable | `MSDEPLOY_USER` | Web Deploy / FTP user, usually the domain, e.g. `wijosolutions.se` |
+   | Secret | `WEBDEPLOY_PASSWORD` | the Web Deploy / FTP password |
    | Secret | `DB_CONNECTION_PRODUCTION` | the connection string from step 2. Optional: when set, migrations run automatically before each deploy |
+
+   Repository-level is fine; the names match the Skumpa repo.
 
 3. Deploy in either of these ways:
    * **Actions > Deploy to simply.com > Run workflow** (choose `all`, `migrations` or `app`), or
@@ -144,7 +146,7 @@ The workflow runs the tests, runs migrations (if `DB_CONNECTION_PRODUCTION` is s
 win-x86 build and sends it with Web Deploy. App-offline is on during the copy. Files that exist only on the server
 (`appsettings.Production.json`, `App_Data`) are never replaced or deleted. Pushes to `main` do **not** deploy.
 
-If the deploy can't find the site, try `SIMPLY_SITE` = `wijosolutions.se` and ask simply.com support what Web Deploy
+If the deploy can't find the site, try `APP_SITE_PRODUCTION` = `wijosolutions.se` and ask simply.com support what Web Deploy
 site name the subdomain has.
 
 ### Option B: Visual Studio
