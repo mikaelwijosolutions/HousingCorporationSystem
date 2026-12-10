@@ -8,6 +8,7 @@
 @inject StaffUsers Staff
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject ShareMarket Market
 
 <PageTitle>Medlem</PageTitle>
 
@@ -157,10 +158,10 @@ else
                 <MudStack Row="true" AlignItems="AlignItems.Center">
                     <MudText Typo="Typo.h6">Ägande</MudText>
                     <MudSpacer />
-                    @if (canWrite && member.Ownerships.Any(o => o.Category == OwnerCategory.Invoiced && o.ShareId != null))
+                    @if (canWrite && SellableShareIds.Count > 0 && !selling)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Storefront"
-                                   Href="@($"andelar-till-salu?medlem={member.Id}&salj=1")">Lägg ut till försäljning</MudButton>
+                                   OnClick="StartSelling">Sälj andelar</MudButton>
                     }
                 </MudStack>
                 <MudSimpleTable Dense="true">
@@ -169,28 +170,37 @@ else
                         @foreach (var o in member.Ownerships)
                         {
                             <tr>
-                                <td>
+                                <td style="white-space:nowrap">
+                                    @if (selling && o.ShareId is int pickId && SellableShareIds.Contains(pickId))
+                                    {
+                                        <MudCheckBox T="bool" Value="sellSelected.Contains(pickId)" ValueChanged="v => ToggleSell(pickId, v)"
+                                                     Dense="true" Size="Size.Small" Style="display:inline-flex" />
+                                    }
                                     @if (o.ShareId is int detailShareId) { <MudLink Href="@($"admin/andelar/{detailShareId}")">@o.SearchCode</MudLink> } else { @o.SearchCode }
+                                    @if (o.ShareId is int lid && liveListings.TryGetValue(lid, out var live))
+                                    {
+                                        <MudTooltip Text="@Shares.MarketText(live)"><MudChip T="string" Size="Size.Small" Color="Color.Info">@(live.Kind == ListingKind.Sale ? "Till salu" : "Byte")</MudChip></MudTooltip>
+                                    }
                                     @if (canWrite && o.ShareId is int sellShareId)
                                     {
                                         <MudTooltip Text="Sälj eller överlåt andelen till en ny ägare">
                                             <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small" Color="Color.Primary"
                                                            Href="@($"admin/andelar/{sellShareId}/overlat?fran={member.Id}")" />
                                         </MudTooltip>
-                                        @if (o.Category == OwnerCategory.Invoiced)
-                                        {
-                                            <MudTooltip Text="Lägg ut andelen till försäljning åt medlemmen">
-                                                <MudIconButton Icon="@Icons.Material.Filled.Storefront" Size="Size.Small" Color="Color.Primary"
-                                                               Href="@($"andelar-till-salu?medlem={member.Id}&salj=1&andel={sellShareId}")" />
-                                            </MudTooltip>
-                                        }
                                     }
                                 </td>
                                 <td>@o.Share?.House</td>
                                 <td>@(o.Share is null ? "" : string.Join(", ", o.Share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w)))</td>
                                 <td>@((int)o.Category)</td>
                                 <td>@o.PurchasedOn?.ToString("yyyy-MM-dd")</td>
-                                <td>@o.PriceText</td>
+                                <td>
+                                    @if (selling && !sellSamePrice && o.ShareId is int priceId && sellSelected.Contains(priceId))
+                                    {
+                                        <MudTextField T="string" Value="sellPrices.GetValueOrDefault(priceId)" ValueChanged="v => sellPrices[priceId] = v"
+                                                      Placeholder="Pris" MaxLength="60" Margin="Margin.Dense" Style="min-width:110px" />
+                                    }
+                                    else { @o.PriceText }
+                                </td>
                                 <td>
                                     @if (o.IsPledged) { <MudTooltip Text="@($"Pantsatt: {o.PledgeHolder}")"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
                                     @if (o.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
@@ -219,6 +229,38 @@ else
                         }
                     </tbody>
                 </MudSimpleTable>
+
+                @if (selling)
+                {
+                    <MudPaper Outlined="true" Class="pa-3 mt-3">
+                        <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudText Typo="Typo.subtitle1">Sälj andelar åt @member.FullName</MudText>
+                            <MudSpacer />
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="SelectAllSell">Markera alla</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => sellSelected.Clear()">Avmarkera</MudButton>
+                        </MudStack>
+                        <MudText Typo="Typo.body2">
+                            Kryssa i andelarna i listan ovan. Andelar där medlemmen är huvudägare och som inte redan är utlagda kan väljas.
+                            De läggs ut på marknadsplatsen i medlemmens namn, och loggen visar att du gjorde det.
+                        </MudText>
+                        <MudSwitch @bind-Value="sellSamePrice" Color="Color.Primary" Label="Samma pris för alla valda andelar" Class="mt-2" />
+                        @if (sellSamePrice)
+                        {
+                            <MudTextField @bind-Value="sellPrice" Label="Pris per andel" HelperText="T.ex. 150 000 kr" MaxLength="60" Style="max-width:260px" />
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption">Skriv priset för varje vald andel i kolumnen Pris.</MudText>
+                        }
+                        <MudTextField @bind-Value="sellDescription" Label="Beskrivning (visas på alla valda andelar)" Lines="2" MaxLength="1000" />
+                        <MudStack Row="true" Class="mt-3">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy || sellSelected.Count == 0" OnClick="SaveSelling">
+                                @(sellSelected.Count == 1 ? "Lägg ut 1 andel till försäljning" : $"Lägg ut {sellSelected.Count} andelar till försäljning")
+                            </MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="() => selling = false" Disabled="busy">Avbryt</MudButton>
+                        </MudStack>
+                    </MudPaper>
+                }
 
                 @if (coOwnerShareId is not null && coOwner is not null)
                 {
@@ -305,9 +347,63 @@ else
         await LoadAsync();
     }
 
+    private bool selling;
+    private HashSet<int> sellSelected = [];
+    private bool sellSamePrice = true;
+    private string? sellPrice;
+    private Dictionary<int, string?> sellPrices = [];
+    private string? sellDescription;
+    private Dictionary<int, ShareListing> liveListings = [];
+
+    /// <summary>Shares this member may put up for sale: huvudägare, and not already listed.</summary>
+    private HashSet<int> SellableShareIds => member is null ? [] : member.Ownerships
+        .Where(o => o.Category == OwnerCategory.Invoiced && o.ShareId is int id && !liveListings.ContainsKey(id))
+        .Select(o => o.ShareId!.Value).ToHashSet();
+
+    private void StartSelling()
+    {
+        selling = true;
+        sellSelected.Clear();
+        sellPrices.Clear();
+        sellSamePrice = true;
+        sellPrice = null;
+        sellDescription = null;
+    }
+
+    private void SelectAllSell() => sellSelected.UnionWith(SellableShareIds);
+
+    private void ToggleSell(int shareId, bool on)
+    {
+        if (on) sellSelected.Add(shareId); else sellSelected.Remove(shareId);
+    }
+
+    private async Task SaveSelling()
+    {
+        if (member is null || sellSelected.Count == 0) return;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        var items = sellSelected.Select(id => (id, sellSamePrice ? sellPrice : sellPrices.GetValueOrDefault(id))).ToList();
+        busy = true;
+        try
+        {
+            var result = await Market.CreateListingsAsync(member.Id, items, ListingKind.Sale, sellDescription, new ShareActor(user.Identity?.Name, true));
+            if (!result.Succeeded)
+            {
+                foreach (var e in result.Errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} listed {Count} shares for sale for member {MemberId}", user.Identity?.Name, items.Count, member.Id);
+            Snackbar.Add(items.Count == 1 ? "Andelen är utlagd till försäljning." : $"{items.Count} andelar är utlagda till försäljning.", Severity.Success);
+            selling = false;
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
     private async Task LoadAsync()
     {
         await using var db = await Data.OpenAsync();
+        liveListings = await ShareMarket.LiveByShareAsync(db);
         member = await db.Members.AsNoTracking()
             .Include(m => m.Ownerships).ThenInclude(o => o.Share).ThenInclude(s => s!.Weeks)
             .SingleOrDefaultAsync(m => m.Id == Id);
