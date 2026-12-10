@@ -1,27 +1,37 @@
-# Deploy to simply.com (https://hcs.wijosolutions.se): database migrations, then the web app.
+# Deploy to simply.com: database migrations, then the web app, to staging or production.
+#
+#   staging    = https://hcs.test.wijosolutions.se  (ASPNETCORE_ENVIRONMENT Staging,    db wijosolutions_se_db_hcs_staging)
+#   production = https://hcs.wijosolutions.se       (ASPNETCORE_ENVIRONMENT Production, db wijosolutions_se_db_hcs)
 #
 # Start it either way:
-#   - GitHub -> Actions -> Deploy to simply.com -> Run workflow, or
-#   - push the commit to deploy to branch deploy/production.
-#     Claude uses that branch, since it can push branches but cannot press "Run workflow".
+#   - GitHub -> Actions -> Deploy to simply.com -> Run workflow (choose environment and target), or
+#   - push the commit to deploy to branch deploy/staging or deploy/production
+#     (always runs migrations + app). Claude uses these branches, since it can push
+#     branches but cannot press "Run workflow".
 #
-# Protect it under Settings -> Environments -> production -> Required reviewers if every
-# deploy should wait for your approval in GitHub.
+# Protect production under Settings -> Environments -> production -> Required reviewers if every
+# production deploy should wait for your approval in GitHub.
 #
 # The app is published self-contained for win-x86 (simply.com has no .NET 10 runtime and runs
 # 32-bit app pools). Files that exist only on the server are never replaced or deleted:
-# appsettings.Production.json (all production settings) and App_Data (login keys).
+# appsettings.Production.json / appsettings.Staging.json (all settings) and App_Data (login keys).
 #
 # Secrets / variables (Settings -> Secrets and variables -> Actions), named as in Skumpa:
-#   variable APP_SITE_PRODUCTION      IIS site name of the app: hcs.wijosolutions.se (required)
-#   secret   WEBDEPLOY_PASSWORD       Web Deploy / FTP password (required)
-#   secret   DB_CONNECTION_PRODUCTION optional MySQL connection string; when set, migrations run
-#                                     before the app is published, otherwise that step is skipped.
+#   secret   WEBDEPLOY_PASSWORD        Web Deploy / FTP password for user wijosolutions.se (required)
+#   variable APP_SITE_PRODUCTION       hcs.wijosolutions.se       (required to publish the app)
+#   variable APP_SITE_STAGING          hcs.test.wijosolutions.se  (required to publish the app)
+#   secret   DB_CONNECTION_PRODUCTION  MySQL connection string; when set, migrations run first
+#   secret   DB_CONNECTION_STAGING     same for staging
 name: Deploy to simply.com
 
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: "Where to deploy"
+        type: choice
+        options: [staging, production]
+        default: staging
       target:
         description: "What to deploy"
         type: choice
@@ -29,10 +39,11 @@ on:
         default: all
   push:
     branches:
+      - "deploy/staging"
       - "deploy/production"
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 permissions:
@@ -46,12 +57,12 @@ env:
 
 jobs:
   deploy:
+    name: deploy (${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }})
     runs-on: windows-latest
     timeout-minutes: 30
-    environment:
-      name: production
-      url: https://hcs.wijosolutions.se
+    environment: ${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
     env:
+      TARGET_ENV: ${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
       TARGET: ${{ inputs.target || 'all' }}
     steps:
       - uses: actions/checkout@v4
@@ -61,16 +72,22 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Settings
+        id: cfg
         shell: pwsh
         env:
           PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
-          SITE: ${{ vars.APP_SITE_PRODUCTION }}
+          APP_SITE_PRODUCTION: ${{ vars.APP_SITE_PRODUCTION }}
+          APP_SITE_STAGING: ${{ vars.APP_SITE_STAGING }}
         run: |
-          Write-Host "Deploying '$env:TARGET' to production from $env:GITHUB_SHA"
+          $prod = $env:TARGET_ENV -eq "production"
+          $site = if ($prod) { $env:APP_SITE_PRODUCTION } else { $env:APP_SITE_STAGING }
+          "aspnet_env=$(if ($prod) { 'Production' } else { 'Staging' })" >> $env:GITHUB_OUTPUT
+          "app_site=$site" >> $env:GITHUB_OUTPUT
+          Write-Host "Deploying '$env:TARGET' to $env:TARGET_ENV ($site) from $env:GITHUB_SHA"
           if ($env:TARGET -in @("all","app")) {
             $missing = @()
-            if (-not $env:SITE)    { $missing += "variable APP_SITE_PRODUCTION" }
-            if (-not $env:PW)      { $missing += "secret WEBDEPLOY_PASSWORD" }
+            if (-not $site)   { $missing += "variable APP_SITE_$($env:TARGET_ENV.ToUpper())" }
+            if (-not $env:PW) { $missing += "secret WEBDEPLOY_PASSWORD" }
             if ($missing) { Write-Host "::error title=Settings::Not set: $($missing -join ', ')"; exit 1 }
           }
 
@@ -84,16 +101,17 @@ jobs:
         if: env.TARGET == 'all' || env.TARGET == 'migrations'
         shell: pwsh
         env:
-          ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION_PRODUCTION }}
+          ConnectionStrings__DefaultConnection: ${{ (github.ref_name == 'deploy/production' || inputs.environment == 'production') && secrets.DB_CONNECTION_PRODUCTION || secrets.DB_CONNECTION_STAGING }}
         run: |
           . ./.github/scripts/run.ps1
+          $name = "DB_CONNECTION_$($env:TARGET_ENV.ToUpper())"
           if (-not $env:ConnectionStrings__DefaultConnection) {
-            if ($env:TARGET -eq 'migrations') { Write-Host "::error title=Migrations::Secret DB_CONNECTION_PRODUCTION is not set."; exit 1 }
-            Write-Host "::warning title=Migrations::Skipped, secret DB_CONNECTION_PRODUCTION is not set. Run 'migrate' from your PC if this release has new migrations."
+            if ($env:TARGET -eq 'migrations') { Write-Host "::error title=Migrations::Secret $name is not set."; exit 1 }
+            Write-Host "::warning title=Migrations::Skipped, secret $name is not set. Run 'migrate' from your PC if this release has new migrations."
             exit 0
           }
           Invoke-Step "Migrate" { dotnet run --project src/Fjallsatern.Web --configuration Release --no-launch-profile -- migrate }
-          Write-Host "::notice title=Migrations::Database is up to date"
+          Write-Host "::notice title=Migrations::Database is up to date ($env:TARGET_ENV)"
 
       - name: Install Web Deploy
         if: env.TARGET != 'migrations'
@@ -104,16 +122,19 @@ jobs:
             Invoke-Step "Install Web Deploy" { choco install webdeploy -y --no-progress }
           }
 
+      # EnvironmentName sets ASPNETCORE_ENVIRONMENT in the generated web.config, so the server
+      # reads appsettings.Staging.json or appsettings.Production.json.
       - name: Publish app
         if: env.TARGET == 'all' || env.TARGET == 'app'
         shell: pwsh
         env:
           PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
-          SITE: ${{ vars.APP_SITE_PRODUCTION }}
+          SITE: ${{ steps.cfg.outputs.app_site }}
         run: |
           . ./.github/scripts/run.ps1
           Invoke-Step "Publish app" {
             dotnet publish src/Fjallsatern.Web/Fjallsatern.Web.csproj -c Release `
+              /p:EnvironmentName=${{ steps.cfg.outputs.aspnet_env }} `
               /p:RuntimeIdentifier=win-x86 `
               /p:SelfContained=true `
               /p:WebPublishMethod=MSDeploy `
@@ -127,4 +148,4 @@ jobs:
               /p:SkipExtraFilesOnServer=true `
               /p:ExcludeApp_Data=true
           }
-          Write-Host "::notice title=App::Published to https://$env:SITE"
+          Write-Host "::notice title=App::Published to https://$env:SITE ($env:TARGET_ENV)"
