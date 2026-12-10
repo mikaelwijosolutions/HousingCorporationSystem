@@ -180,7 +180,7 @@ else
         savingWeek = true;
         try
         {
-            await using var db = await Data.OpenAsync();
+            await using var db = await Data.OpenOwnAsync();
             await Arrivals.SetAsync(db, week.ShareWeekId, week.Year, status, notes.GetValueOrDefault(Key(week)),
                                     member?.FullName ?? "Medlem", ArrivalText.Today());
             await LoadWeeksAsync(db);
