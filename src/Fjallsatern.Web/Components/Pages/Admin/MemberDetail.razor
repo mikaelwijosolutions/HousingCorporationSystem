@@ -171,11 +171,68 @@ else
                                     @if (o.IsPledged) { <MudTooltip Text="@($"Pantsatt: {o.PledgeHolder}")"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
                                     @if (o.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
                                     @if (o.NeedsReview) { <MudTooltip Text="Behöver granskas efter import"><MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" /></MudTooltip> }
+                                    @if (canWrite && o.ShareId is int sid)
+                                    {
+                                        <MudTooltip Text="Lägg till delägare på andelen">
+                                            <MudIconButton Icon="@Icons.Material.Filled.PersonAdd" Size="Size.Small" Color="Color.Primary" OnClick="() => StartCoOwner(sid)" />
+                                        </MudTooltip>
+                                    }
                                 </td>
                             </tr>
+                            @if (o.ShareId is int shareId && otherOwners.TryGetValue(shareId, out var others) && others.Count > 0)
+                            {
+                                <tr>
+                                    <td></td>
+                                    <td colspan="6" style="font-size:0.85em">
+                                        Övriga ägare:
+                                        @foreach (var x in others)
+                                        {
+                                            <MudLink Href="@($"admin/medlemmar/{x.MemberId}")" Typo="Typo.body2" Class="mr-2">@x.Name (@((int)x.Category))</MudLink>
+                                        }
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </MudSimpleTable>
+
+                @if (coOwnerShareId is not null && coOwner is not null)
+                {
+                    <MudPaper Outlined="true" Class="pa-3 mt-3">
+                        <MudText Typo="Typo.subtitle1">Lägg till delägare på andel @(member.Ownerships.FirstOrDefault(o => o.ShareId == coOwnerShareId)?.SearchCode)</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2">
+                            Delägaren får kategori 12 (medägare). Huvudägaren faktureras som förut. Efteråt kan du bjuda in delägaren
+                            som användare på delägarens sida, eller så loggar hen in med BankID om personnumret är ifyllt.
+                        </MudText>
+                        <MudRadioGroup T="bool" @bind-Value="coOwnerExisting">
+                            <MudRadio T="bool" Value="false" Color="Color.Primary">Ny person</MudRadio>
+                            <MudRadio T="bool" Value="true" Color="Color.Primary">Befintlig medlem</MudRadio>
+                        </MudRadioGroup>
+                        @if (coOwnerExisting)
+                        {
+                            <MudAutocomplete T="MemberPick" @bind-Value="coOwnerPick" SearchFunc="SearchMembers" Clearable="true"
+                                             Label="Sök medlem på namn eller ägar-id" DebounceInterval="300" />
+                        }
+                        else
+                        {
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.PersonalNumber" Label="Personnummer" HelperText="Behövs för BankID-inloggning" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.Email" Label="E-post" InputType="InputType.Email" MaxLength="100" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.CareOf" Label="c/o" MaxLength="60" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.StreetAddress" Label="Gatuadress" MaxLength="60" /></MudItem>
+                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
+                            </MudGrid>
+                        }
+                        <MudStack Row="true" Class="mt-3">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveCoOwner"
+                                       Disabled="busy || (coOwnerExisting && coOwnerPick is null)">Lägg till delägare</MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="() => coOwnerShareId = null" Disabled="busy">Avbryt</MudButton>
+                        </MudStack>
+                    </MudPaper>
+                }
             </MudPaper>
         </MudItem>
     </MudGrid>
@@ -199,6 +256,18 @@ else
     private HashSet<string> inviteRoles = [];
     private string? inviteLink;
 
+    private sealed record OtherOwner(int MemberId, string Name, OwnerCategory Category);
+    private Dictionary<int, List<OtherOwner>> otherOwners = [];
+
+    public sealed record MemberPick(int Id, string Code, string Name)
+    {
+        public override string ToString() => $"{Name} ({Code})";
+    }
+    private int? coOwnerShareId;
+    private CoOwnerRequest? coOwner;
+    private bool coOwnerExisting;
+    private MemberPick? coOwnerPick;
+
     protected override async Task OnParametersSetAsync()
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
@@ -216,6 +285,16 @@ else
             .Include(m => m.Ownerships).ThenInclude(o => o.Share).ThenInclude(s => s!.Weeks)
             .SingleOrDefaultAsync(m => m.Id == Id);
         if (isAdmin && member is not null) account = await Staff.ForMemberAsync(member.Id);
+        if (member is not null)
+        {
+            var shareIds = member.Ownerships.Where(o => o.ShareId != null).Select(o => o.ShareId!.Value).Distinct().ToList();
+            otherOwners = (await db.Ownerships.AsNoTracking()
+                    .Where(o => o.ShareId != null && shareIds.Contains(o.ShareId.Value) && o.MemberId != member.Id)
+                    .Select(o => new { ShareId = o.ShareId!.Value, o.MemberId, o.Member!.FirstName, o.Member.LastName, o.Category })
+                    .ToListAsync())
+                .GroupBy(x => x.ShareId)
+                .ToDictionary(g => g.Key, g => g.Select(x => new OtherOwner(x.MemberId, $"{x.FirstName} {x.LastName}".Trim(), x.Category)).ToList());
+        }
         if (member is not null && canWrite)
         {
             personalNumber = Protector.DecryptForDisplay(member.PersonalNumberEncrypted) ?? "(saknas)";
@@ -261,6 +340,58 @@ else
             personalNumber = null;
             bankAccount = null;
             await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private void StartCoOwner(int shareId)
+    {
+        coOwnerShareId = shareId;
+        coOwnerExisting = false;
+        coOwnerPick = null;
+        // Co-owners often share the address; start from the owner's and let the admin change it.
+        coOwner = new CoOwnerRequest
+        {
+            LastName = member?.LastName ?? "",
+            CareOf = member?.CareOf, StreetAddress = member?.StreetAddress, PostalAddress = member?.PostalAddress,
+        };
+    }
+
+    private async Task<IEnumerable<MemberPick>> SearchMembers(string? text, CancellationToken ct)
+    {
+        await using var db = await Data.OpenAsync(ct);
+        var q = db.Members.AsNoTracking().Where(m => m.Id != Id);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var t = text.Trim();
+            q = q.Where(m => m.MemberCode.Contains(t) || m.FirstName.Contains(t) || m.LastName.Contains(t));
+        }
+        return await q.OrderBy(m => m.LastName).ThenBy(m => m.FirstName).Take(20)
+            .Select(m => new MemberPick(m.Id, m.MemberCode, (m.FirstName + " " + m.LastName).Trim()))
+            .ToListAsync(ct);
+    }
+
+    private async Task SaveCoOwner()
+    {
+        if (coOwnerShareId is not int shareId || coOwner is null) return;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        coOwner.ExistingMemberId = coOwnerExisting ? coOwnerPick?.Id : null;
+        if (coOwnerExisting && coOwner.ExistingMemberId is null) return;
+        busy = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var result = await CoOwners.AddAsync(db, Protector, shareId, coOwner);
+            if (!result.Succeeded)
+            {
+                foreach (var e in result.Errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} added member {CoOwner} as co-owner of share {Share}", user.Identity?.Name, result.MemberId, shareId);
+            Snackbar.Add("Delägaren är tillagd. Bjud in eller koppla en inloggning under Användarkonto här.", Severity.Success);
+            coOwnerShareId = null;
+            Nav.NavigateTo($"admin/medlemmar/{result.MemberId}");
         }
         finally { busy = false; }
     }
