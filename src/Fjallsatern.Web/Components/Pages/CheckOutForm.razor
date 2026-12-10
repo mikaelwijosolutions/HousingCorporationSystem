@@ -1,0 +1,186 @@
+@page "/utcheckning"
+@attribute [Authorize(Policy = Policies.Member)]
+@inject MemberData Data
+@inject ArrivalService Arrivals
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Utcheckning</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Utcheckning</MudText>
+<MudText Class="mb-6" Style="max-width: 46rem; color: var(--mud-palette-text-secondary)">
+    Fyll i innan ni åker hem, så vet föreningen att ni har lämnat huset och hur städning, betalning och annat är ordnat.
+</MudText>
+
+@if (weeks is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (weeks.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">
+        Det finns ingen vecka att checka ut från just nu. Utcheckning går att göra från helgen före er vecka och upp till två veckor efter.
+    </MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-5">
+                <MudForm @ref="form" ReadOnly="!canEdit">
+                    <MudSelect T="string" Value="selectedKey" ValueChanged="SelectWeek" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4">
+                        @foreach (var w in weeks)
+                        {
+                            <MudSelectItem T="string" Value="@Key(w)">Vecka @w.WeekNumber, @w.Year · hus @w.House (@ArrivalText.WeekDates(w.Year, w.WeekNumber))</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    @if (Selected?.CheckOut is { } done)
+                    {
+                        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
+                            Utcheckad @ArrivalText.Stockholm(done.SubmittedAtUtc) av @done.SubmittedBy. Du kan ändra och skicka igen.
+                        </MudAlert>
+                    }
+
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Innan ni åker hem</MudText>
+                    <div class="fs-checklist mb-4">
+                        <MudCheckBox @bind-Value="model.KeyReturned" Color="Color.Primary">
+                            <span class="fs-check-title">Nyckeln till huset är återlämnad</span>
+                            <span class="fs-check-help">Lägg tillbaka nyckeln där ni hämtade den, i nyckelgömman med kod.</span>
+                        </MudCheckBox>
+                        <MudCheckBox @bind-Value="model.FireplaceCleaned" Color="Color.Primary">
+                            <span class="fs-check-title">Öppna spisen är rengjord</span>
+                            <span class="fs-check-help">Askan läggs i tunnan utanför soprummet. Använd metallhinken så att inget börjar brinna.</span>
+                        </MudCheckBox>
+                        <MudCheckBox @bind-Value="model.EverythingPaid" Color="Color.Primary">
+                            <span class="fs-check-title">Allt vi bokat och använt är betalt</span>
+                            <span class="fs-check-help">Ved, städning, inköp i receptionen och annat som hyrts.</span>
+                        </MudCheckBox>
+                        <MudCheckBox @bind-Value="model.FinalCleaningDone" Color="Color.Primary">
+                            <span class="fs-check-title">Slutstädning är gjord (eller bokad)</span>
+                        </MudCheckBox>
+                    </div>
+
+                    <MudTextField @bind-Value="model.Message" Label="Meddelande" Lines="3" MaxLength="1000" Variant="Variant.Outlined" Class="mb-4"
+                                  Placeholder="Saknas något i huset, eller behöver något lagas?" />
+
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="model.GuestName" Label="Namn" Required="true" RequiredError="Ange namn" MaxLength="120" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="model.ContactPhone" Label="Telefonnummer" MaxLength="30" InputType="InputType.Telephone" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="model.ContactEmail" Label="E-post" MaxLength="100" InputType="InputType.Email"
+                                          Validation="@(new Func<string?, string?>(ValidateEmail))" />
+                        </MudItem>
+                    </MudGrid>
+                </MudForm>
+
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-5" Spacing="3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="saving || !canEdit || Selected is null"
+                               StartIcon="@Icons.Material.Filled.Logout">Skicka utcheckning</MudButton>
+                    @if (!AllChecked)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Skriv gärna i meddelandet varför något inte är klart.</MudText>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "vecka")] public int? ShareWeekParam { get; set; }
+    [SupplyParameterFromQuery(Name = "ar")] public int? YearParam { get; set; }
+
+    private sealed class FormModel
+    {
+        public bool KeyReturned { get; set; }
+        public bool FireplaceCleaned { get; set; }
+        public bool EverythingPaid { get; set; }
+        public bool FinalCleaningDone { get; set; }
+        public string? Message { get; set; }
+        public string? GuestName { get; set; }
+        public string? ContactEmail { get; set; }
+        public string? ContactPhone { get; set; }
+    }
+
+    private List<MyWeek>? weeks;
+    private string? selectedKey;
+    private FormModel model = new();
+    private MudForm? form;
+    private Member? member;
+    private bool saving;
+    private bool canEdit;
+
+    private MyWeek? Selected => weeks?.FirstOrDefault(w => Key(w) == selectedKey);
+    private bool AllChecked => model.KeyReturned && model.FireplaceCleaned && model.EverythingPaid && model.FinalCleaningDone;
+    private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        canEdit = Roles.CanEditOwn((await Auth.GetAuthenticationStateAsync()).User.IsInRole);
+        await LoadAsync();
+        var wanted = weeks!.FirstOrDefault(w => w.ShareWeekId == ShareWeekParam && (YearParam is null || w.Year == YearParam))
+                     ?? weeks!.FirstOrDefault(w => w.CheckOut is null)
+                     ?? weeks!.FirstOrDefault();
+        if (wanted is not null) SelectWeek(Key(wanted));
+    }
+
+    private async Task LoadAsync()
+    {
+        // Member-scoped context: only the signed-in member's own weeks and reports.
+        await using var db = await Data.OpenOwnAsync();
+        member ??= await db.Members.AsNoTracking().SingleOrDefaultAsync();
+        weeks = await Arrivals.GetMyCheckOutWeeksAsync(db, ArrivalText.Today());
+    }
+
+    private void SelectWeek(string key)
+    {
+        selectedKey = key;
+        var c = Selected?.CheckOut;
+        var n = Selected?.Notice;
+        model = c is not null
+            ? new FormModel
+            {
+                KeyReturned = c.KeyReturned, FireplaceCleaned = c.FireplaceCleaned, EverythingPaid = c.EverythingPaid,
+                FinalCleaningDone = c.FinalCleaningDone, Message = c.Message, GuestName = c.GuestName,
+                ContactEmail = c.ContactEmail, ContactPhone = c.ContactPhone,
+            }
+            : new FormModel { GuestName = n?.GuestName, ContactEmail = n?.ContactEmail, ContactPhone = n?.ContactPhone };
+        model.GuestName ??= member?.FullName;
+        model.ContactEmail ??= member?.Email;
+        model.ContactPhone ??= member?.MobilePhone ?? member?.Phone;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!canEdit || Selected is not { } week) return;
+        await form!.ValidateAsync();
+        if (!form.IsValid) return;
+        saving = true;
+        try
+        {
+            await using var db = await Data.OpenOwnAsync();
+            await Arrivals.CheckOutAsync(db, week.ShareWeekId, week.Year,
+                new CheckOutDetails(model.KeyReturned, model.FireplaceCleaned, model.EverythingPaid, model.FinalCleaningDone,
+                                    model.Message, model.GuestName, model.ContactEmail, model.ContactPhone),
+                member?.FullName ?? "Medlem", ArrivalText.Today());
+            var key = selectedKey!;
+            await LoadAsync();
+            SelectWeek(key);
+            Snackbar.Add($"Tack och välkommen åter! Hus {week.House} vecka {week.WeekNumber} är utcheckat.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { saving = false; }
+    }
+
+    private static string? ValidateEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
+            ? null : "Ogiltig e-postadress";
+}

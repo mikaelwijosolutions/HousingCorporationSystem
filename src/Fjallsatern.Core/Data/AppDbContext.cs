@@ -25,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ArrivalNotice> ArrivalNotices => Set<ArrivalNotice>();
+    public DbSet<CheckOutReport> CheckOutReports => Set<CheckOutReport>();
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
@@ -152,11 +153,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasOne<Member>().WithMany().HasForeignKey(n => n.UpdatedByMemberId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(n => new { n.ShareWeekId, n.Year }).IsUnique();
             e.HasIndex(n => new { n.Year, n.ShareId });
-            e.Property(n => n.Note).HasMaxLength(200);
+            e.Property(n => n.Note).HasMaxLength(1000);
             e.Property(n => n.UpdatedBy).HasMaxLength(120);
+            e.Property(n => n.GuestName).HasMaxLength(120);
+            e.Property(n => n.ContactEmail).HasMaxLength(100);
+            e.Property(n => n.ContactPhone).HasMaxLength(30);
+            e.Property(n => n.CarRegistration).HasMaxLength(40);
             // A member sees the answers for shares they own (co-owners share one answer per week).
             e.HasQueryFilter(n => ScopeIsStaff
                 || Set<Ownership>().Any(o => o.ShareId == n.ShareId && o.MemberId == ScopeMemberId
+                                             && o.Category != OwnerCategory.Excluded));
+        });
+
+        b.Entity<CheckOutReport>(e =>
+        {
+            e.ToTable("CheckOutReports");
+            e.HasOne(r => r.ShareWeek).WithMany().HasForeignKey(r => r.ShareWeekId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Share>().WithMany().HasForeignKey(r => r.ShareId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Member>().WithMany().HasForeignKey(r => r.SubmittedByMemberId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(r => new { r.ShareWeekId, r.Year }).IsUnique();
+            e.HasIndex(r => new { r.Year, r.ShareId });
+            e.Property(r => r.Message).HasMaxLength(1000);
+            e.Property(r => r.GuestName).HasMaxLength(120);
+            e.Property(r => r.ContactEmail).HasMaxLength(100);
+            e.Property(r => r.ContactPhone).HasMaxLength(30);
+            e.Property(r => r.SubmittedBy).HasMaxLength(120);
+            // Same rule as arrival answers: a member sees reports for shares they own.
+            e.HasQueryFilter(r => ScopeIsStaff
+                || Set<Ownership>().Any(o => o.ShareId == r.ShareId && o.MemberId == ScopeMemberId
                                              && o.Category != OwnerCategory.Excluded));
         });
 

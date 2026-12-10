@@ -64,7 +64,7 @@ else
             <MudPaper Class="pa-4">
                 <MudText Typo="Typo.h6">Mina kommande veckor</MudText>
                 <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
-                    Meddela föreningen om ni kommer att använda er vecka. Skriv gärna en anteckning och tryck sedan på ”Vi kommer” eller ”Vi kommer inte”. Du kan ändra ditt besked tills veckan är slut.
+                    Meddela föreningen om ni kommer att använda er vecka. Gör en ankomstanmälan innan ni åker upp (då får ni nyckel och värme), eller tryck ”Vi kommer inte”. Du kan ändra ditt besked tills veckan är slut.
                 </MudText>
                 @if (myWeeks.Count == 0)
                 {
@@ -88,6 +88,10 @@ else
                                 {
                                     <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.UpdatedBy, @ArrivalText.Stockholm(context.UpdatedAtUtc.Value)</MudText>
                                 }
+                                @if (ArrivalText.Details(context.Notice) is { Length: > 0 } details)
+                                {
+                                    <div class="fs-details">@details</div>
+                                }
                             </MudTd>
                             <MudTd DataLabel="Anteckning">
                                 <MudTextField T="string" @bind-Value="notes[Key(context)]" Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" ReadOnly="!canEdit" />
@@ -95,7 +99,8 @@ else
                             <MudTd>
                                 <MudStack Row="true" Spacing="1">
                                     <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.Coming ? Variant.Filled : Variant.Outlined)"
-                                               Color="Color.Success" Disabled="savingWeek || !canEdit" OnClick="() => Answer(context, ArrivalStatus.Coming)">Vi kommer</MudButton>
+                                               Color="Color.Success" Disabled="!canEdit" Href="@($"ankomstanmalan?vecka={context.ShareWeekId}&ar={context.Year}")"
+                                               StartIcon="@Icons.Material.Outlined.HowToReg">@(context.Status == ArrivalStatus.Coming ? "Ändra anmälan" : "Ankomstanmälan")</MudButton>
                                     <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.NotComing ? Variant.Filled : Variant.Outlined)"
                                                Color="Color.Error" Disabled="savingWeek || !canEdit" OnClick="() => Answer(context, ArrivalStatus.NotComing)">Vi kommer inte</MudButton>
                                 </MudStack>

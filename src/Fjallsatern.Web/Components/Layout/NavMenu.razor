@@ -2,6 +2,8 @@
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Start</MudNavLink>
     <AuthorizeView Policy="@Policies.Member">
         <MudNavLink Href="mina-sidor" Icon="@Icons.Material.Outlined.Person">Mina sidor</MudNavLink>
+        <MudNavLink Href="ankomstanmalan" Icon="@Icons.Material.Outlined.HowToReg">Ankomstanmälan</MudNavLink>
+        <MudNavLink Href="utcheckning" Icon="@Icons.Material.Outlined.CleaningServices">Utcheckning</MudNavLink>
     </AuthorizeView>
     <AuthorizeView Policy="@Policies.Staff">
         <div class="fs-nav-heading">Administration</div>
@@ -24,10 +26,4 @@
     <AuthorizeView>
         <MudNavLink Href="Account/Manage" Icon="@Icons.Material.Outlined.Settings">Konto</MudNavLink>
     </AuthorizeView>
-
-    <div class="fs-nav-heading">På fjallsatern.se</div>
-    @foreach (var link in SiteLinks.Menu)
-    {
-        <MudNavLink Href="@link.Url" Target="_blank" Icon="@link.Icon" Class="fs-nav-external">@link.Title</MudNavLink>
-    }
 </MudNavMenu>
