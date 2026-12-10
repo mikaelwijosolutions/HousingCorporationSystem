@@ -32,7 +32,7 @@ public class SettingsInboxLogTests
     {
         using var t = new TestDb();
         var settings = new SystemSettings(t.Raw, new SettingsValues());
-        var errors = await settings.SaveAsync(new SettingsValues { LinenSetPrice = -1, ArrivalEmail = "inte en adress" }, null);
+        var errors = await settings.SaveAsync(new SettingsValues { LinenSetPrice = -1, ArrivalEmail = "inte-en-adress" }, null);
         Assert.Equal(2, errors.Count);
         Assert.Null(await settings.LastChangeAsync());
     }
