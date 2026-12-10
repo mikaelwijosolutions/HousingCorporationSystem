@@ -1,0 +1,31 @@
+@* Audit log rows: when, what, as which member, and who did it. Administrators only. *@
+<MudSimpleTable Dense="true">
+    <thead><tr><th>Tid</th>@if (ShowShare) { <th>Andel</th> }<th>Händelse</th><th>Medlem</th><th>Utfört av</th></tr></thead>
+    <tbody>
+        @foreach (var e in Rows)
+        {
+            <tr>
+                <td style="white-space:nowrap">@e.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                @if (ShowShare)
+                {
+                    <td style="white-space:nowrap">
+                        @if (e.ShareId is int sid) { <MudLink Href="@($"admin/andelar/{sid}")" Typo="Typo.body2">@e.SearchCode</MudLink> }
+                    </td>
+                }
+                <td>@e.Description</td>
+                <td>
+                    @if (e.MemberId is int mid) { <MudLink Href="@($"admin/medlemmar/{mid}")" Typo="Typo.body2">@e.MemberName</MudLink> }
+                </td>
+                <td>
+                    @e.Actor
+                    @if (e.ByAdministrator) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">admin åt medlem</MudChip> }
+                </td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    [Parameter, EditorRequired] public List<ShareEvent> Rows { get; set; } = [];
+    [Parameter] public bool ShowShare { get; set; }
+}

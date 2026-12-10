@@ -37,7 +37,7 @@ public sealed record CoOwnerResult(int? MemberId, IReadOnlyList<string> Errors)
 public static class CoOwners
 {
     public static async Task<CoOwnerResult> AddAsync(AppDbContext db, IFieldProtector protector, int shareId,
-                                                     CoOwnerRequest req, CancellationToken ct = default)
+                                                     CoOwnerRequest req, ShareActor? actor = null, CancellationToken ct = default)
     {
         if (!db.Scope.IsStaff) return new(null, ["Kräver administratör."]);
         var share = await db.Shares.SingleOrDefaultAsync(s => s.Id == shareId, ct);
@@ -104,6 +104,8 @@ public static class CoOwners
             PurchasedOn = DateOnly.FromDateTime(DateTime.Today),
             Note = "Delägare tillagd i systemet",
         });
+        await db.SaveChangesAsync(ct);
+        await ShareLog.AddAsync(db, actor, share.Id, "coowner.added", $"Lade till {member.FullName} som delägare (12)", member.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return new(member.Id, []);
     }
