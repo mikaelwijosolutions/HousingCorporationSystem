@@ -10,6 +10,8 @@ public sealed class TestDb : IDisposable
 {
     private readonly SqliteConnection _conn = new("DataSource=:memory:");
     public ScopedDbContextFactory Factory { get; }
+    /// <summary>The plain factory, for services that take one (no data scope).</summary>
+    public IDbContextFactory<AppDbContext> Raw { get; }
     public int AnnaId { get; }
     public int BertilId { get; }
 
@@ -17,7 +19,8 @@ public sealed class TestDb : IDisposable
     {
         _conn.Open();
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options;
-        Factory = new ScopedDbContextFactory(new Inner(options));
+        Raw = new Inner(options);
+        Factory = new ScopedDbContextFactory(Raw);
 
         using var db = Factory.Create(DataScope.Staff);
         db.Database.EnsureCreated();

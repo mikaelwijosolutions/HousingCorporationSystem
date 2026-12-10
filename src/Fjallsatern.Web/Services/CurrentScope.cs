@@ -23,8 +23,13 @@ public class MemberData(AuthenticationStateProvider auth, ScopedDbContextFactory
         return ScopeFor(state.User);
     }
 
-    public async Task<AppDbContext> OpenAsync(CancellationToken ct = default) =>
-        await factory.CreateAsync(await GetScopeAsync(), ct);
+    public async Task<AppDbContext> OpenAsync(CancellationToken ct = default)
+    {
+        var user = (await auth.GetAuthenticationStateAsync()).User;
+        var db = await factory.CreateAsync(ScopeFor(user), ct);
+        db.Actor = user.Identity?.Name;
+        return db;
+    }
 
     /// <summary>
     /// A context that only sees the signed-in user's own member data, even for staff who also own a share.
@@ -35,6 +40,8 @@ public class MemberData(AuthenticationStateProvider auth, ScopedDbContextFactory
         var user = (await auth.GetAuthenticationStateAsync()).User;
         var scope = user.Identity?.IsAuthenticated == true && int.TryParse(user.FindFirstValue(AppClaimTypes.MemberId), out var id)
             ? DataScope.ForMember(id) : DataScope.None;
-        return await factory.CreateAsync(scope, ct);
+        var db = await factory.CreateAsync(scope, ct);
+        db.Actor = user.Identity?.Name;
+        return db;
     }
 }

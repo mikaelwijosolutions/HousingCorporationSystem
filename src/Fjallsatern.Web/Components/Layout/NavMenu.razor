@@ -1,3 +1,9 @@
+@implements IDisposable
+@inject AuthenticationStateProvider Auth
+@inject ScopedDbContextFactory Factory
+@inject ArrivalService Arrivals
+@inject ArrivalInboxSignal Inbox
+
 <MudNavMenu Class="fs-nav">
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Start</MudNavLink>
     <AuthorizeView Policy="@Policies.Member">
@@ -11,13 +17,24 @@
     <AuthorizeView Policy="@Policies.Staff">
         <div class="fs-nav-heading">Administration</div>
         <AuthorizeView Policy="@Policies.Admin" Context="admin">
+            <MudNavLink Href="admin/ankomstanmalningar" Icon="@Icons.Material.Outlined.Inbox">
+                <span style="display:flex; align-items:center; width:100%">
+                    Ankomstanmälningar
+                    @if (unseen > 0)
+                    {
+                        <span class="fs-nav-count" title="@($"{unseen} nya som ingen har bockat av")">@unseen</span>
+                    }
+                </span>
+            </MudNavLink>
             <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Outlined.EventAvailable">Veckans gäster</MudNavLink>
             <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Outlined.Cabin">Stugor och veckor</MudNavLink>
             <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Outlined.People">Medlemmar</MudNavLink>
             <MudNavLink Href="admin/andelar" Icon="@Icons.Material.Outlined.ViewList">Andelar</MudNavLink>
             <MudNavLink Href="andelar-till-salu" Icon="@Icons.Material.Outlined.Storefront">Marknadsplats</MudNavLink>
             <MudNavLink Href="admin/andelslogg" Icon="@Icons.Material.Outlined.History">Andelslogg</MudNavLink>
+            <MudNavLink Href="admin/medlemslogg" Icon="@Icons.Material.Outlined.ManageHistory">Medlemslogg</MudNavLink>
             <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Outlined.Receipt">Årsavgift</MudNavLink>
+            <MudNavLink Href="admin/installningar" Icon="@Icons.Material.Outlined.Tune">Systeminställningar</MudNavLink>
         </AuthorizeView>
         <AuthorizeView Policy="@Policies.Reports" Context="reports">
             <MudNavLink Href="@ExportEndpoints.MembersPath.TrimStart('/')" Target="_blank" Icon="@Icons.Material.Outlined.Download">Exportera medlemsregister</MudNavLink>
@@ -33,3 +50,35 @@
         <MudNavLink Href="Account/Manage" Icon="@Icons.Material.Outlined.Settings">Konto</MudNavLink>
     </AuthorizeView>
 </MudNavMenu>
+
+@code {
+    private bool isAdmin;
+    private int unseen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        isAdmin = Roles.IsAdministrator(user.IsInRole);
+        if (!isAdmin) return;
+        Inbox.Changed += OnInboxChanged;
+        await CountAsync();
+    }
+
+    private async Task CountAsync()
+    {
+        try
+        {
+            await using var db = await Factory.CreateAsync(DataScope.Staff);
+            unseen = await Arrivals.CountUnseenAsync(db);
+        }
+        catch (Exception) { unseen = 0; } // the menu must render even if the database is unavailable
+    }
+
+    private void OnInboxChanged() => _ = InvokeAsync(async () =>
+    {
+        await CountAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Inbox.Changed -= OnInboxChanged;
+}

@@ -5,6 +5,7 @@
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider Auth
 @inject NavigationManager Nav
+@inject ArrivalInboxSignal Inbox
 
 <PageTitle>Veckans gäster</PageTitle>
 
@@ -27,11 +28,16 @@
 
     @if (rows is not null)
     {
-        <MudChipSet T="ArrivalStatus?" @bind-SelectedValue="filter" SelectionMode="SelectionMode.ToggleSelection" Class="mt-3">
-            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.Coming)" Color="Color.Success" Variant="Variant.Outlined">Kommer: @Count(ArrivalStatus.Coming)</MudChip>
-            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.NotComing)" Color="Color.Error" Variant="Variant.Outlined">Kommer inte: @Count(ArrivalStatus.NotComing)</MudChip>
-            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.NotAnswered)" Variant="Variant.Outlined">Ej svarat: @Count(ArrivalStatus.NotAnswered)</MudChip>
-        </MudChipSet>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1" Class="mt-3">
+            <MudText Typo="Typo.body2" Class="mr-1">Visa:</MudText>
+            <MudChipSet T="string" @bind-SelectedValue="filter" SelectionMode="SelectionMode.SingleSelection">
+                <MudChip T="string" Value="@("alla")" Variant="Variant.Outlined" Color="Color.Primary">Alla: @rows.Count</MudChip>
+                <MudChip T="string" Value="@("kommer")" Color="Color.Success" Variant="Variant.Outlined">Kommer: @Count(ArrivalStatus.Coming)</MudChip>
+                <MudChip T="string" Value="@("kommer-inte")" Color="Color.Error" Variant="Variant.Outlined">Kommer inte: @Count(ArrivalStatus.NotComing)</MudChip>
+                <MudChip T="string" Value="@("ej-svarat")" Color="Color.Warning" Variant="Variant.Outlined">Ej svarat: @Count(ArrivalStatus.NotAnswered)</MudChip>
+                <MudChip T="string" Value="@("ej-sedda")" Color="Color.Info" Variant="Variant.Outlined">Ej sedda: @rows.Count(r => r.Notice is { SeenAtUtc: null })</MudChip>
+            </MudChipSet>
+        </MudStack>
     }
 </MudPaper>
 
@@ -50,6 +56,7 @@ else
             <MudTh>Stuga</MudTh>
             <MudTh>Ägare</MudTh>
             <MudTh>Telefon</MudTh>
+            <MudTh>E-post</MudTh>
             <MudTh>Besked</MudTh>
             <MudTh>Anteckning</MudTh>
             <MudTh>Utcheckning</MudTh>
@@ -80,6 +87,20 @@ else
                     </div>
                 }
             </MudTd>
+            <MudTd DataLabel="E-post">
+                @foreach (var o in context.Owners)
+                {
+                    <div>
+                        @if (o.Email is not null) { <MudLink Href="@($"mailto:{o.Email}")" Typo="Typo.body2">@o.Email</MudLink> }
+                        else { <span>&nbsp;</span> }
+                    </div>
+                }
+                @if (context.Notice?.ContactEmail is { } guestEmail
+                     && !context.Owners.Any(o => string.Equals(o.Email, guestEmail, StringComparison.OrdinalIgnoreCase)))
+                {
+                    <div class="fs-details">Gäst: <MudLink Href="@($"mailto:{guestEmail}")" Typo="Typo.caption">@guestEmail</MudLink></div>
+                }
+            </MudTd>
             <MudTd DataLabel="Besked">
                 @if (canEdit)
                 {
@@ -94,6 +115,17 @@ else
                 else
                 {
                     <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(context.Status)">@ArrivalText.Status(context.Status)</MudChip>
+                }
+                @if (context.Notice is { } notice && notice.Status != ArrivalStatus.NotAnswered)
+                {
+                    <div class="mt-1">
+                        <ArrivalReceipt Notice="notice" ShowWho="true" />
+                        @if (canEdit && notice.SeenAtUtc is null)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check"
+                                       OnClick="() => MarkSeen(notice.Id)">Bocka av</MudButton>
+                        }
+                    </div>
                 }
             </MudTd>
             <MudTd DataLabel="Anteckning">
@@ -136,11 +168,18 @@ else
     private int Ar;
     private int Vecka;
     private List<ArrivalRow>? rows;
-    private ArrivalStatus? filter;
+    private string? filter = "alla";
     private bool canEdit;
     private string userName = "";
 
-    private IEnumerable<ArrivalRow> Visible => (rows ?? []).Where(r => filter is null || r.Status == filter);
+    private IEnumerable<ArrivalRow> Visible => (rows ?? []).Where(r => filter switch
+    {
+        "kommer" => r.Status == ArrivalStatus.Coming,
+        "kommer-inte" => r.Status == ArrivalStatus.NotComing,
+        "ej-svarat" => r.Status == ArrivalStatus.NotAnswered,
+        "ej-sedda" => r.Notice is { SeenAtUtc: null },
+        _ => true,
+    });
     private int Count(ArrivalStatus s) => rows?.Count(r => r.Status == s) ?? 0;
 
     protected override async Task OnInitializedAsync()
@@ -174,6 +213,14 @@ else
 
     private void GoToToday() => Nav.NavigateTo("admin/veckans-gaster");
 
+    private async Task MarkSeen(int noticeId)
+    {
+        await using var db = await Data.OpenAsync();
+        await Arrivals.SetSeenAsync(db, [noticeId], true, userName);
+        rows = await Arrivals.GetWeekAsync(db, Ar, Vecka);
+        Inbox.Notify();
+    }
+
     private async Task Save(ArrivalRow row, ArrivalStatus status, string? note)
     {
         try
@@ -181,6 +228,7 @@ else
             await using var db = await Data.OpenAsync();
             await Arrivals.SetAsync(db, row.ShareWeekId, row.Year, status, note, userName, ArrivalText.Today());
             rows = await Arrivals.GetWeekAsync(db, Ar, Vecka);
+            Inbox.Notify();
             Snackbar.Add($"Stuga {row.House}: {ArrivalText.Status(status)}", Severity.Success);
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)

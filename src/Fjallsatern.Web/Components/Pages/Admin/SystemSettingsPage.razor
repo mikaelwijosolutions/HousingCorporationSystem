@@ -1,0 +1,112 @@
+@page "/admin/installningar"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject SystemSettings Settings
+@inject SmtpEmailSender Mail
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject ILogger<SystemSettingsPage> Logger
+
+<PageTitle>Systeminställningar</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Systeminställningar</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 50rem">
+    Priser och adresser som appen använder. Ändringarna gäller direkt.
+</MudText>
+
+@if (model is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5">
+                <MudText Typo="Typo.h6" GutterBottom="true">Priser på ankomstanmälan</MudText>
+                <MudNumericField @bind-Value="model.LinenSetPrice" Label="Linneset (kr per set)" Min="0" Max="100000"
+                                 HelperText="Lakan, örngott och handdukar" Class="mb-3" />
+                <MudNumericField @bind-Value="model.FirewoodCartonPrice" Label="Ved (kr per kartong)" Min="0" Max="100000" Class="mb-3" />
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Priset per vecka för årsavgiften ändras på sidan <MudLink Href="admin/arsavgift" Typo="Typo.body2">Årsavgift</MudLink>,
+                    eftersom det gäller från ett visst år.
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5">
+                <MudText Typo="Typo.h6" GutterBottom="true">E-post</MudText>
+                <MudTextField @bind-Value="model.ArrivalEmail" Label="Ankomstanmälningar skickas till" Class="mb-3"
+                              HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post, de syns ändå i inkorgen." />
+                <MudTextField @bind-Value="model.CheckOutEmail" Label="Utcheckningar skickas till" Class="mb-3"
+                              HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post." />
+                <MudTextField @bind-Value="model.ContactEmail" Label="Föreningens e-post" Class="mb-3"
+                              HelperText="Visas längst ner på varje sida." />
+                @if (!Mail.IsConfigured)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">E-post är inte inställd på servern än, så inget skickas förrän den är det.</MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4" Spacing="3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="saving" OnClick="SaveAsync">Spara</MudButton>
+        @if (lastChange is { } lc)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Senast ändrat @ArrivalText.Stockholm(lc.AtUtc)@(lc.By is null ? "" : $" av {lc.By}")</MudText>
+        }
+    </MudStack>
+}
+
+@code {
+    private sealed class Model
+    {
+        public int LinenSetPrice { get; set; }
+        public int FirewoodCartonPrice { get; set; }
+        public string? ArrivalEmail { get; set; }
+        public string? CheckOutEmail { get; set; }
+        public string ContactEmail { get; set; } = "";
+    }
+
+    private Model? model;
+    private bool saving;
+    private (DateTime AtUtc, string? By)? lastChange;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var s = await Settings.GetAsync();
+        model = new Model
+        {
+            LinenSetPrice = s.LinenSetPrice, FirewoodCartonPrice = s.FirewoodCartonPrice,
+            ArrivalEmail = s.ArrivalEmail, CheckOutEmail = s.CheckOutEmail, ContactEmail = s.ContactEmail,
+        };
+        lastChange = await Settings.LastChangeAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (model is null) return;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        saving = true;
+        try
+        {
+            var errors = await Settings.SaveAsync(new SettingsValues
+            {
+                LinenSetPrice = model.LinenSetPrice, FirewoodCartonPrice = model.FirewoodCartonPrice,
+                ArrivalEmail = model.ArrivalEmail, CheckOutEmail = model.CheckOutEmail, ContactEmail = model.ContactEmail,
+            }, user.Identity?.Name);
+            if (errors.Count > 0)
+            {
+                foreach (var e in errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} changed the system settings", user.Identity?.Name);
+            Snackbar.Add("Inställningarna är sparade.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { saving = false; }
+    }
+}

@@ -37,7 +37,11 @@ builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ArrivalService>();
 builder.Services.AddScoped<ShareMarket>();
 builder.Services.AddScoped<MarketNotifier>();
-builder.Services.AddSingleton(config.GetSection("Stay").Get<StayOptions>() ?? new StayOptions());
+// Systeminställningar (prices, notification addresses). "Stay" in appsettings only gives the defaults.
+builder.Services.AddSingleton(sp => new SystemSettings(sp.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+    config.GetSection("Stay").Get<SettingsValues>() ?? new SettingsValues()));
+builder.Services.AddSingleton<ArrivalInboxSignal>();
+builder.Services.AddScoped<ArrivalNotifier>();
 builder.Services.AddScoped<StaffUsers>();
 
 // ---- External systems (OAuth2), e.g. Spiris ----

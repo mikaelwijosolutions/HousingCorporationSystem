@@ -1,0 +1,123 @@
+using Fjallsatern.Core.Data;
+using Fjallsatern.Core.Domain;
+using Fjallsatern.Core.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fjallsatern.Tests;
+
+public class SettingsInboxLogTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 10); // ISO week 50
+
+    [Fact]
+    public async Task Settings_have_defaults_and_save()
+    {
+        using var t = new TestDb();
+        var settings = new SystemSettings(t.Raw, new SettingsValues { LinenSetPrice = 250 });
+        var s = await settings.GetAsync();
+        Assert.Equal(250, s.LinenSetPrice);
+        Assert.Equal(120, s.FirewoodCartonPrice);
+        Assert.Empty(s.ArrivalRecipients);
+
+        var errors = await settings.SaveAsync(s with { FirewoodCartonPrice = 150, ArrivalEmail = "a@example.com; b@example.com" }, "admin@x.se");
+        Assert.Empty(errors);
+        var reloaded = await new SystemSettings(t.Raw, new SettingsValues()).GetAsync();
+        Assert.Equal(150, reloaded.FirewoodCartonPrice);
+        Assert.Equal(250, reloaded.LinenSetPrice); // the default at save time is stored
+        Assert.Equal(["a@example.com", "b@example.com"], reloaded.ArrivalRecipients);
+    }
+
+    [Fact]
+    public async Task Settings_reject_bad_values()
+    {
+        using var t = new TestDb();
+        var settings = new SystemSettings(t.Raw, new SettingsValues());
+        var errors = await settings.SaveAsync(new SettingsValues { LinenSetPrice = -1, ArrivalEmail = "inte en adress" }, null);
+        Assert.Equal(2, errors.Count);
+        Assert.Null(await settings.LastChangeAsync());
+    }
+
+    [Fact]
+    public async Task Member_answers_land_in_the_inbox_until_ticked_off()
+    {
+        using var t = new TestDb();
+        int weekId;
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            db.Weeks.Add(new Week { Number = 50, ValuePoints = 10 });
+            var w = new ShareWeek { ShareId = 101, House = 1, WeekNumber = 50 };
+            db.ShareWeeks.Add(w);
+            await db.SaveChangesAsync();
+            weekId = w.Id;
+        }
+        var svc = new ArrivalService();
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            await svc.RegisterArrivalAsync(m, weekId, 2026,
+                new ArrivalDetails("Anna", null, "070", 2, null, false, 1, 0, null), "Anna A", Today);
+            Assert.Equal(0, await svc.CountUnseenAsync(m)); // members never see the inbox
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.GetInboxAsync(m, true));
+        }
+
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            Assert.Equal(1, await svc.CountUnseenAsync(db));
+            var row = Assert.Single(await svc.GetInboxAsync(db, includeSeen: false));
+            Assert.Equal(1, row.House);
+            await svc.SetSeenAsync(db, [row.Notice.Id], true, "admin@x.se");
+            Assert.Equal(0, await svc.CountUnseenAsync(db));
+            Assert.Empty(await svc.GetInboxAsync(db, includeSeen: false));
+            Assert.Single(await svc.GetInboxAsync(db, includeSeen: true));
+        }
+
+        // The member sees it was received; changing the answer puts it back in the inbox.
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            var mine = Assert.Single(await svc.GetMyWeeksAsync(m, Today));
+            Assert.NotNull(mine.Notice?.SeenAtUtc);
+            await svc.SetAsync(m, weekId, 2026, ArrivalStatus.NotComing, null, "Anna A", Today);
+        }
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            Assert.Equal(1, await svc.CountUnseenAsync(db));
+            // Staff registering an answer themselves have seen it.
+            await svc.SetAsync(db, weekId, 2026, ArrivalStatus.Coming, null, "admin@x.se", Today);
+            Assert.Equal(0, await svc.CountUnseenAsync(db));
+        }
+    }
+
+    [Fact]
+    public async Task Member_changes_are_logged_with_who_and_old_and_new_values()
+    {
+        using var t = new TestDb();
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            db.Actor = "admin@x.se";
+            var m = await db.Members.SingleAsync(x => x.Id == t.AnnaId);
+            m.Email = "anna@example.com";
+            m.FirstName = "Annika";
+            m.PersonalNumberEncrypted = "secret-cipher";
+            m.IsBoardMember = true;
+            await db.SaveChangesAsync();
+        }
+
+        await using var check = await t.Factory.CreateAsync(DataScope.Staff);
+        var log = await check.MemberChanges.Where(c => c.MemberId == t.AnnaId && c.Actor == "admin@x.se").ToListAsync();
+        Assert.Equal(4, log.Count);
+        var name = Assert.Single(log, c => c.Field == "Förnamn");
+        Assert.Equal(("Anna", "Annika"), (name.OldValue, name.NewValue));
+        Assert.Equal("anna@example.com", Assert.Single(log, c => c.Field == "E-post").NewValue);
+        Assert.Equal("Ja", Assert.Single(log, c => c.Field == "Sitter i styrelsen").NewValue);
+        var pn = Assert.Single(log, c => c.Field == "Personnummer");
+        Assert.Null(pn.OldValue);
+        Assert.Equal("Tillagt", pn.NewValue); // never the value itself
+        Assert.DoesNotContain(log, c => c.NewValue == "secret-cipher" || c.OldValue == "secret-cipher");
+
+        // Members were logged as created by the system when the test database was seeded.
+        Assert.Contains(await check.MemberChanges.Where(c => c.MemberId == t.BertilId).ToListAsync(), c => c.Actor == null && c.Field == "Medlem");
+
+        // Only staff can read the log.
+        await using var member = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        Assert.Empty(await member.MemberChanges.ToListAsync());
+    }
+}
