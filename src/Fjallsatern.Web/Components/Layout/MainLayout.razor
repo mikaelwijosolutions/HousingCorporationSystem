@@ -1,34 +1,59 @@
 @inherits LayoutComponentBase
 
-<MudThemeProvider Theme="theme" />
+<MudThemeProvider Theme="FjallsaternTheme.Theme" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
 
 <MudLayout>
-    <MudAppBar Elevation="1" Color="Color.Primary">
-        <MudText Typo="Typo.h6">Fjällsätern</MudText>
+    <MudAppBar Elevation="0" Class="fs-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="@(() => drawerOpen = !drawerOpen)" aria-label="Visa eller dölj menyn" />
+        <a href="" class="fs-appbar-brand">
+            <img src="img/lodjuret.webp" alt="" width="34" height="33" />
+            <span>Fjällsätern</span>
+        </a>
         <MudSpacer />
         <AuthorizeView>
             <Authorized>
+                <MudText Typo="Typo.body2" Class="fs-appbar-user d-none d-sm-flex mr-2">@context.User.Identity?.Name</MudText>
                 <form action="Account/Logout" method="post">
                     <AntiforgeryToken />
                     <input type="hidden" name="ReturnUrl" value="" />
-                    <MudButton ButtonType="ButtonType.Submit" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Logout">Logga ut</MudButton>
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Logout">Logga ut</MudButton>
                 </form>
             </Authorized>
             <NotAuthorized>
-                <MudButton Href="Account/Login" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Login">Logga in</MudButton>
+                <MudButton Href="Account/Login" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Login">Logga in</MudButton>
             </NotAuthorized>
         </AuthorizeView>
     </MudAppBar>
-    <MudDrawer Open="true" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="DrawerVariant.Responsive">
+    <MudDrawer @bind-Open="drawerOpen" ClipMode="DrawerClipMode.Never" Elevation="0" Variant="DrawerVariant.Responsive" Class="fs-drawer">
+        <a href="" class="fs-drawer-brand">
+            <img src="img/lodjuret.webp" alt="Lodjuret, Brf Fjällsäterns symbol" width="76" height="73" />
+            <span class="fs-drawer-brand-text">
+                <span class="fs-drawer-brand-name">Brf Fjällsätern</span>
+                <span class="fs-drawer-brand-place">Tänndalen</span>
+            </span>
+        </a>
         <NavMenu />
     </MudDrawer>
-    <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <MudMainContent Class="fs-main">
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-6 fs-content">
             @Body
         </MudContainer>
+        <footer class="fs-footer">
+            <MudContainer MaxWidth="MaxWidth.Large" Class="fs-footer-inner">
+                <span>Brf Fjällsätern · Tänndalen</span>
+                <span class="fs-footer-links">
+                    <a href="@SiteLinks.Website" target="_blank" rel="noopener">fjallsatern.se</a>
+                    <a href="mailto:@SiteLinks.Email">@SiteLinks.Email</a>
+                    <a href="https://fjallsatern.se/kontakt/kontaktuppgifter" target="_blank" rel="noopener">Kontakt</a>
+                </span>
+            </MudContainer>
+        </footer>
     </MudMainContent>
 </MudLayout>
 
@@ -39,8 +64,5 @@
 </div>
 
 @code {
-    private readonly MudTheme theme = new()
-    {
-        PaletteLight = new PaletteLight { Primary = "#2E5E4E", Secondary = "#8A6D3B", AppbarBackground = "#2E5E4E" },
-    };
+    private bool drawerOpen = true;
 }

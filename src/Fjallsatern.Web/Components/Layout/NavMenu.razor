@@ -1,25 +1,30 @@
-<MudNavMenu>
-    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Start</MudNavLink>
+<MudNavMenu Class="fs-nav">
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Start</MudNavLink>
     <AuthorizeView Policy="@Policies.Member">
-        <MudNavLink Href="mina-sidor" Icon="@Icons.Material.Filled.Person">Mina sidor</MudNavLink>
+        <MudNavLink Href="mina-sidor" Icon="@Icons.Material.Outlined.Person">Mina sidor</MudNavLink>
     </AuthorizeView>
     <AuthorizeView Policy="@Policies.Staff">
-        <MudNavGroup Title="Administration" Icon="@Icons.Material.Filled.AdminPanelSettings" Expanded="true">
-            <AuthorizeView Policy="@Policies.Read" Context="read">
-                <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Filled.EventAvailable">Veckans gäster</MudNavLink>
-                <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Filled.Cabin">Stugor och veckor</MudNavLink>
-                <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Filled.People">Medlemmar</MudNavLink>
-                <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Filled.Receipt">Årsavgift</MudNavLink>
-            </AuthorizeView>
-            <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
-                <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Filled.Hub">Integrationer</MudNavLink>
-            </AuthorizeView>
-            <AuthorizeView Policy="@Policies.SystemAdmin" Context="sysadmin">
-                <MudNavLink Href="admin/anvandare" Icon="@Icons.Material.Filled.ManageAccounts">Användare</MudNavLink>
-            </AuthorizeView>
-        </MudNavGroup>
+        <div class="fs-nav-heading">Administration</div>
+        <AuthorizeView Policy="@Policies.Read" Context="read">
+            <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Outlined.EventAvailable">Veckans gäster</MudNavLink>
+            <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Outlined.Cabin">Stugor och veckor</MudNavLink>
+            <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Outlined.People">Medlemmar</MudNavLink>
+            <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Outlined.Receipt">Årsavgift</MudNavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
+            <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Outlined.Hub">Integrationer</MudNavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.SystemAdmin" Context="sysadmin">
+            <MudNavLink Href="admin/anvandare" Icon="@Icons.Material.Outlined.ManageAccounts">Användare</MudNavLink>
+        </AuthorizeView>
     </AuthorizeView>
     <AuthorizeView>
-        <MudNavLink Href="Account/Manage" Icon="@Icons.Material.Filled.Settings">Konto</MudNavLink>
+        <MudNavLink Href="Account/Manage" Icon="@Icons.Material.Outlined.Settings">Konto</MudNavLink>
     </AuthorizeView>
+
+    <div class="fs-nav-heading">På fjallsatern.se</div>
+    @foreach (var link in SiteLinks.Menu)
+    {
+        <MudNavLink Href="@link.Url" Target="_blank" Icon="@link.Icon" Class="fs-nav-external">@link.Title</MudNavLink>
+    }
 </MudNavMenu>
