@@ -40,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<AppFile> AppFiles => Set<AppFile>();
     public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
+    public DbSet<MemberChangeRequest> MemberChangeRequests => Set<MemberChangeRequest>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -292,6 +293,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.ContentType).HasMaxLength(100);
             e.Property(x => x.Data).HasColumnType("longblob");
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        b.Entity<MemberChangeRequest>(e =>
+        {
+            e.ToTable("MemberChangeRequests");
+            e.HasOne(r => r.Member).WithMany().HasForeignKey(r => r.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.MemberId, r.Status });
+            e.HasIndex(r => new { r.Status, r.RequestedAtUtc });
+            e.Property(r => r.CareOf).HasMaxLength(60);
+            e.Property(r => r.StreetAddress).HasMaxLength(60);
+            e.Property(r => r.PostalAddress).HasMaxLength(60);
+            e.Property(r => r.Email).HasMaxLength(100);
+            e.Property(r => r.Phone).HasMaxLength(30);
+            e.Property(r => r.MobilePhone).HasMaxLength(30);
+            e.Property(r => r.RequestedBy).HasMaxLength(130);
+            e.Property(r => r.DecidedBy).HasMaxLength(256);
+            e.Property(r => r.DecisionNote).HasMaxLength(500);
+            // A member sees their own requests; administrators see all.
+            e.HasQueryFilter(r => ScopeIsStaff || r.MemberId == ScopeMemberId);
         });
 
         b.Entity<MemberChange>(e =>
