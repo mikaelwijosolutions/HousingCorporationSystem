@@ -31,7 +31,7 @@ public class SpirisCustomerMatchTests
     {
         var two = Match([new MemberKey(1, "x", "600101-1234", null)], [C("a", "1", "6001011234"), C("b", "2", "6001011234")]);
         Assert.Empty(two.Matches);
-        Assert.Equal([1], two.Ambiguous);
+        Assert.Equal(new[] { 1 }, two.Ambiguous);
 
         var oneActive = Match([new MemberKey(1, "x", "600101-1234", null)], [C("a", "1", "6001011234", active: false), C("b", "2", "6001011234")]);
         Assert.Equal("b", Assert.Single(oneActive.Matches).Customer.Id);
@@ -42,16 +42,16 @@ public class SpirisCustomerMatchTests
     {
         var outcome = Match([new MemberKey(1, "x", null, "a"), new MemberKey(2, "y", "6001011234", null)],
                             [C("a", "1", "6001011234")]);
-        Assert.Equal([1], outcome.AlreadyLinked);
+        Assert.Equal(new[] { 1 }, outcome.AlreadyLinked);
         Assert.Empty(outcome.Matches);
-        Assert.Equal([2], outcome.Unmatched);
+        Assert.Equal(new[] { 2 }, outcome.Unmatched);
     }
 
     [Fact]
     public void A_link_to_a_customer_that_is_gone_is_reported()
     {
         var outcome = Match([new MemberKey(1, "x", null, "gone")], [C("a", "1")]);
-        Assert.Equal([1], outcome.LinkMissing);
+        Assert.Equal(new[] { 1 }, outcome.LinkMissing);
     }
 
     [Fact]
@@ -60,13 +60,13 @@ public class SpirisCustomerMatchTests
         var outcome = Match([new MemberKey(1, "x", "6001011234", null), new MemberKey(2, "y", "196001011234", null)],
                             [C("a", "1", "600101-1234")]);
         Assert.Empty(outcome.Matches);
-        Assert.Equal([1, 2], outcome.Ambiguous.Order());
+        Assert.Equal(new[] { 1, 2 }, outcome.Ambiguous.Order());
     }
 
     [Fact]
     public void No_hit_is_unmatched()
     {
         var outcome = Match([new MemberKey(1, "x", null, null)], [C("a", "1", "6001011234")]);
-        Assert.Equal([1], outcome.Unmatched);
+        Assert.Equal(new[] { 1 }, outcome.Unmatched);
     }
 }
