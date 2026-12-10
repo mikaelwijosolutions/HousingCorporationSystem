@@ -1,0 +1,64 @@
+# Publishes the web app as a self-contained 32-bit Windows build and sends it to simply.com with Web Deploy.
+# Runs only when started by hand (Actions > Deploy to simply.com > Run workflow).
+# Needs these secrets in the "production" environment (Settings > Environments > production):
+#   SIMPLY_SERVER    e.g. https://nt8.unoeuro.com:8172   (Web Deploy server from the control panel, with port)
+#   SIMPLY_SITE      hcs.wijosolutions.se
+#   SIMPLY_USERNAME  FTP / Web Deploy user from the control panel
+#   SIMPLY_PASSWORD  its password
+# Production settings (database, keys, Idura) are NOT deployed from here: they live in
+# appsettings.Production.json on the server. See docs/deploy-simply.md.
+name: Deploy to simply.com
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: windows-latest
+    environment:
+      name: production
+      url: https://hcs.wijosolutions.se
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test --configuration Release
+
+      - name: Publish (self-contained, win-x86)
+        run: >
+          dotnet publish src/Fjallsatern.Web/Fjallsatern.Web.csproj
+          --configuration Release
+          --runtime win-x86
+          --self-contained true
+          --output publish
+
+      - name: Make sure Web Deploy is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe")) {
+            choco install webdeploy -y --no-progress
+          }
+
+      # Stops the app pool, syncs the files (never deleting extra files on the server, so
+      # appsettings.Production.json and App_Data/keys stay), then starts the pool again.
+      - name: Deploy with Web Deploy
+        uses: rasmusbuchholdt/simply-web-deploy@cf9160163099a3b6b8ddf3978ed26b348221bbb8 # 2.2.0
+        with:
+          website-name: ${{ secrets.SIMPLY_SITE }}
+          server-computer-name: ${{ secrets.SIMPLY_SERVER }}
+          server-username: ${{ secrets.SIMPLY_USERNAME }}
+          server-password: ${{ secrets.SIMPLY_PASSWORD }}
+          source-path: '\publish\'
+          skip-directory-paths: 'App_Data'
+          skip-files: 'appsettings.Production.json'

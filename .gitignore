@@ -193,6 +193,8 @@ publish/
 # Note: Comment the next line if you want to checkin your web deploy settings,
 # but database connection strings (with potential passwords) will be unencrypted
 *.pubxml
+# The simply.com profile holds no credentials, so it is kept in git
+!**/PublishProfiles/Simply.pubxml
 *.publishproj
 
 # Microsoft Azure Web App publish settings. Comment the next line if you want to
@@ -485,3 +487,9 @@ $RECYCLE.BIN/
 *.accdb
 *.mdb
 csv-export/
+
+# Production secrets live only on the server
+appsettings.Production.json
+
+# Created at startup for Let's Encrypt challenge files
+.well-known/

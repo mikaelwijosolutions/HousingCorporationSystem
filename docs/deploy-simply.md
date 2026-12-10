@@ -1,0 +1,179 @@
+# Deploying to simply.com (hcs.wijosolutions.se)
+
+This guide puts the app on a simply.com **ASP (Windows) web hosting** plan at `https://hcs.wijosolutions.se`.
+
+## What simply.com supports, and how this app fits
+
+| Need | simply.com | How this repo handles it |
+| --- | --- | --- |
+| .NET 10 | Servers have runtimes up to .NET Framework 4.8 only. Newer .NET runs with **self-contained deployment**, which ships the runtime with the app. | Publish with `--runtime win-x86 --self-contained`. |
+| 32-bit | App pools run in 32-bit mode. | Runtime `win-x86`. |
+| Hosting model | One IIS app pool per hosting plan, so two in-process .NET apps clash. | `AspNetCoreHostingModel` is `OutOfProcess` in the csproj, so this app can share the plan with others. |
+| Deploy | Web Deploy 3.6+ on port 8172, plus FTP. | GitHub Actions workflow `Deploy to simply.com`, or the Visual Studio profile `Simply`. |
+| MySQL | Included. Extra databases are created in the control panel; all share one user. Reachable from outside on port 3306 with TLS. | Migrations, admin creation and the Access import run **from your own PC** against that database. |
+| HTTPS | Free Let's Encrypt per hostname, renewed automatically, with optional "Forced HTTPS". | The app serves `/.well-known/` over HTTP so renewals keep working. |
+
+Sources: simply.com support pages [ASP & ASP.NET](https://www.simply.com/en/support/faq/asp/),
+[Self-contained deployment](https://www.simply.com/en/support/faq/asp/361-deploy-net-with-self-contained-deployment-scd/),
+[Multiple ASP.NET Core apps](https://www.simply.com/en/support/faq/asp/827-multiple-asp-net-core-5-apps-on-the-same-web-hosting/),
+[MySQL administration](https://www.simply.com/en/support/faq/mysql/5-mysql-database-administration/),
+[HTTPS (SSL)](https://www.simply.com/en/support/faq/general/123-https-ssl-protection/),
+[Subdomains](https://www.simply.com/en/support/faq/general/111-setting-up-subdomains/).
+
+> **Check first:** the plan must be an ASP/Windows plan. A Linux (PHP) plan can't run .NET at all.
+> If `wijosolutions.se` is on a Linux plan, ask simply.com to move it or add an ASP plan for this subdomain.
+
+Blazor Server keeps a live connection per user. It uses WebSockets when IIS allows them and falls back to
+long polling otherwise, so it works either way, just a little slower without WebSockets.
+
+---
+
+## 1. Subdomain and HTTPS
+
+1. Control panel > **Website > Subdomains**: create `hcs`. Keep the suggested folder (`hcs`, next to `public_html`).
+   The folder can't be changed later.
+2. Wait until `hcs.wijosolutions.se` resolves (DNS at simply.com: automatic).
+3. **Website > HTTPS protection**: choose **Let's Encrypt DV certificate** for `hcs.wijosolutions.se` and activate it.
+   Do this before the first deploy, while the folder is still empty.
+4. When the certificate is active, turn on **Forced HTTPS** for the hostname.
+
+BankID login only works over HTTPS, and the cookies are marked Secure.
+
+## 2. MySQL database
+
+1. Control panel > **MySQL**: create a database (for example `wijosolutions_se_hcs`).
+   Note the **server name**, **database name**, **user** and **password**; they are under MySQL / login details.
+2. In phpMyAdmin (https://mysql.simply.com) run `SELECT VERSION();`. The app is built and tested for **MySQL 8**.
+   If it says MariaDB, tell the developer before going further.
+3. Set the database to `utf8mb4` / `utf8mb4_unicode_ci` (Operations tab in phpMyAdmin) so å, ä, ö are stored correctly.
+
+The connection string, used both on the server and from your PC:
+
+```
+server=<server>;port=3306;database=<database>;user=<user>;password=<password>;SslMode=Required
+```
+
+## 3. Secrets
+
+Generate two keys **once** and store them in your password manager. Never change them after the import:
+the encryption key decrypts personnummer and bank accounts, the lookup key finds members at BankID login.
+
+```bash
+openssl rand -base64 32    # Security:EncryptionKey
+openssl rand -base64 32    # Security:LookupKey (a different value)
+```
+
+(PowerShell 7 without openssl: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.)
+
+Back the keys up separately from the database. A database backup without the keys can't be read, and that is intended.
+
+## 4. Create the schema, the first admin, and import the data (from your PC)
+
+Run these from the repository root on your own computer (needs the .NET 10 SDK). The `--no-launch-profile`
+flag makes the app use the Production settings and only what you pass in, not your local user secrets.
+
+**PowerShell**
+
+```powershell
+$env:ConnectionStrings__DefaultConnection = "server=...;port=3306;database=...;user=...;password=...;SslMode=Required"
+$env:Security__EncryptionKey = "<encryption key>"
+$env:Security__LookupKey     = "<lookup key>"
+
+# 1. Tables and roles
+dotnet run --project src/Fjallsatern.Web --no-launch-profile -- migrate
+
+# 2. First admin (asks for a password, at least 12 characters)
+dotnet run --project src/Fjallsatern.Web --no-launch-profile -- create-admin you@example.com
+
+# 3. Access data: export to CSV, import, then delete the CSV folder
+tools/Fjallsatern.Import/Export-Access.ps1 -Database Fjdb2001b.accdb -OutFolder csv
+$env:FJS_ENCRYPTION_KEY = $env:Security__EncryptionKey
+$env:FJS_LOOKUP_KEY     = $env:Security__LookupKey
+dotnet run --project tools/Fjallsatern.Import -- csv $env:ConnectionStrings__DefaultConnection
+Remove-Item -Recurse csv
+```
+
+**bash** is the same with `export NAME=value` and `tools/Fjallsatern.Import/export-access.sh Fjdb2001b.accdb csv`.
+
+Read the "rows to review" list the import prints (see the README). Run the import only once, on an empty database.
+
+## 5. Production settings on the server
+
+Settings are **not** deployed from git. They live in one file on the server, which deploys never overwrite.
+
+1. Copy [`deploy/appsettings.Production.example.json`](../deploy/appsettings.Production.example.json) to a file
+   named `appsettings.Production.json` on your PC (outside the repository) and fill in:
+   * `ConnectionStrings:DefaultConnection`: from step 2.
+   * `Security:EncryptionKey` and `Security:LookupKey`: the same values used for the import.
+   * `BankId:*`: leave empty until the Idura account exists (step 7). While empty, the login page shows "BankID är inte konfigurerat ännu" instead of the BankID button,
+     and admins can still log in with e-mail and password.
+   * `DataProtection:KeyPath`: keep `App_Data/keys`. Without it everyone is logged out whenever the app pool restarts.
+   * `AllowedHosts`: `hcs.wijosolutions.se`.
+2. Upload it by FTP into the subdomain folder (the same folder the app is deployed to). FTP details are in the
+   control panel under login details.
+
+IIS sends every request to the app, and the app only serves files from `wwwroot` and `.well-known`,
+so this file can't be downloaded from the web.
+
+## 6. Deploy the app
+
+### Option A: GitHub Actions (recommended)
+
+1. GitHub > repository **Settings > Environments > New environment**: `production`.
+   Optionally add yourself as required reviewer.
+2. In that environment add these secrets (values from the simply.com control panel, Web Deploy / login details):
+
+   | Secret | Example |
+   | --- | --- |
+   | `SIMPLY_SERVER` | `https://nt8.unoeuro.com:8172` (your server, with port 8172) |
+   | `SIMPLY_SITE` | `hcs.wijosolutions.se` |
+   | `SIMPLY_USERNAME` | your FTP/Web Deploy user |
+   | `SIMPLY_PASSWORD` | its password |
+
+3. **Actions > Deploy to simply.com > Run workflow** on `main`. It runs the tests, publishes a self-contained
+   win-x86 build, stops the app pool, copies the files, and starts the pool again. Files that exist only on the
+   server (`appsettings.Production.json`, `App_Data`) are left alone.
+
+If the deploy can't find the site, try `SIMPLY_SITE` = `wijosolutions.se` and ask simply.com support what Web Deploy
+site name the subdomain has.
+
+### Option B: Visual Studio
+
+Open `src/Fjallsatern.Web/Properties/PublishProfiles/Simply.pubxml`, replace `SERVER-FROM-CONTROL-PANEL` and
+`USERNAME-FROM-CONTROL-PANEL`, then **Build > Publish > Simply > Publish**. Visual Studio asks for the password
+and stores it in `Simply.pubxml.user`, which git ignores.
+
+### After the first deploy
+
+1. Open https://hcs.wijosolutions.se and log in with the admin from step 4.
+2. Turn on two-factor authentication for the admin straight away (`/Account/Manage/TwoFactorAuthentication`).
+3. If you see "HTTP Error 500.30" or 503: check `appsettings.Production.json` (a typo in JSON stops the app),
+   then restart the app pool in the control panel. For details, temporarily set `stdoutLogEnabled="true"` in the
+   deployed `web.config`, reload the page, read `logs\stdout_*.log` by FTP, and turn it off again.
+
+## 7. BankID through Idura (when the account exists)
+
+1. Sign up at [idura.eu](https://www.idura.eu) (formerly Criipto). Create a **domain**, e.g. `fjallsatern.idura.broker`.
+   Start with a test domain: it uses BankID test users and costs nothing.
+2. Create an **application** in that domain:
+   * Callback URL: `https://hcs.wijosolutions.se/signin-bankid`
+   * Turn on **OAuth2 code flow** and choose client secret. Copy the secret when shown; it is shown only once.
+   * Enable **Swedish BankID**.
+3. Put the values in `appsettings.Production.json` on the server and upload it again:
+   ```json
+   "BankId": {
+     "Authority": "https://fjallsatern.idura.broker",
+     "ClientId": "<the application's client id / realm>",
+     "ClientSecret": "<client secret>",
+     "AcrValues": "urn:grn:authn:se:bankid"
+   }
+   ```
+4. Restart the app pool (settings are read at startup) and try "Logga in med BankID".
+5. For real members, switch to a production domain in Idura, which needs a paid plan and a signed agreement,
+   and update `Authority`, `ClientId` and `ClientSecret`.
+
+## Updating later
+
+* Code: run the **Deploy to simply.com** workflow again.
+* New database migrations: run step 4's `migrate` command from your PC **before** deploying the new code.
+* Settings: edit `appsettings.Production.json` by FTP and restart the app pool.
