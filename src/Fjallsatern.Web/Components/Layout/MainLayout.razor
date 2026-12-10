@@ -8,7 +8,8 @@
 <MudLayout>
     <MudAppBar Elevation="0" Class="fs-appbar">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
-                       OnClick="@(() => drawerOpen = !drawerOpen)" aria-label="Visa eller dölj menyn" />
+                       OnClick="@(() => drawerOpen = !drawerOpen)" aria-label="Visa eller dölj menyn"
+                       data-fs-static-menu="@(RendererInfo.IsInteractive ? null : "true")" />
         <a href="" class="fs-appbar-brand">
             <img src="img/lodjuret.webp" alt="" width="34" height="33" />
             <span>Fjällsätern</span>
