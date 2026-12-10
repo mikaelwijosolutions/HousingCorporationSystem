@@ -1,5 +1,5 @@
 @page "/admin/arsavgift"
-@attribute [Authorize(Policy = Policies.Read)]
+@attribute [Authorize(Policy = Policies.Admin)]
 @inject MemberData Data
 @inject InvoiceService Invoices
 @inject ISnackbar Snackbar
@@ -86,7 +86,7 @@
     protected override async Task OnInitializedAsync()
     {
         // Läsa sees the page; changes need Skriva (or Systemadmin).
-        canWrite = (await Authz.AuthorizeAsync((await Auth.GetAuthenticationStateAsync()).User, Policies.Write)).Succeeded;
+        canWrite = Roles.IsAdministrator((await Auth.GetAuthenticationStateAsync()).User.IsInRole);
         await using var db = await Data.OpenAsync();
         years = await db.FeeYears.OrderByDescending(f => f.Year).Select(f => f.Year).ToListAsync();
         if (years.Count > 0) await SelectYear(years[0]);

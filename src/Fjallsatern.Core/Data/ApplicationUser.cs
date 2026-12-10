@@ -16,9 +16,11 @@ public static class Roles
 {
     /// <summary>Systemadmin: everything, including users, permissions and integrations.</summary>
     public const string SystemAdmin = "SystemAdmin";
-    /// <summary>Skriva: change member and fee data (includes reading).</summary>
+    /// <summary>Administratör: the Administration pages (members, fees, cabins, arrivals), but not users and permissions.</summary>
+    public const string Administrator = "Administrator";
+    /// <summary>Skriva: may change their own data on Mina sidor.</summary>
     public const string Write = "Write";
-    /// <summary>Läsa: see members, ownerships and invoices.</summary>
+    /// <summary>Läsa: may only read their own data on Mina sidor.</summary>
     public const string Read = "Read";
     /// <summary>Rapporter: run reports.</summary>
     public const string Reports = "Reports";
@@ -33,8 +35,9 @@ public static class Roles
     public static readonly IReadOnlyList<(string Role, string Label, string Description)> Staff =
     [
         (SystemAdmin, "Systemadmin", "Allt, inklusive användare och behörigheter"),
-        (Write, "Skriva", "Ändra medlemmar, ägande och årsavgifter (kan även läsa)"),
-        (Read, "Läsa", "Se medlemmar, ägande och fakturor"),
+        (Administrator, "Administratör", "Administration: medlemmar, årsavgift, stugor och veckans gäster (inte användare och behörigheter)"),
+        (Write, "Skriva", "Egna uppgifter och stuga på Mina sidor: får ändra kontaktuppgifter och svara om ankomst"),
+        (Read, "Läsa", "Egna uppgifter och stuga på Mina sidor: bara läsa"),
         (Reports, "Rapporter", "Ta fram rapporter"),
         (Export, "Exportera", "Exportera data, t.ex. kunder till Spiris"),
         (Integrate, "Integrera", "Inställningar och anslutningar mot externa system"),
@@ -43,8 +46,24 @@ public static class Roles
     /// <summary>Every role the app uses; created by the migrate command and at startup.</summary>
     public static readonly IReadOnlyList<string> All = [.. Staff.Select(s => s.Role), Member];
 
+    /// <summary>
+    /// Roles that see the Administration menu. Läsa and Skriva are not among them: they only concern the
+    /// user's own data and cabin on Mina sidor (Mikael, 2026-12-10).
+    /// </summary>
+    public static readonly IReadOnlyList<string> Administration = [SystemAdmin, Administrator, Reports, Export, Integrate];
+
     /// <summary>Roles that may see every member's data (reports and exports need it too).</summary>
-    public static readonly IReadOnlyList<string> SeeAllMembers = [SystemAdmin, Write, Read, Reports, Export];
+    public static readonly IReadOnlyList<string> SeeAllMembers = [SystemAdmin, Administrator, Reports, Export];
+
+    /// <summary>
+    /// Whether the user may change their own data on Mina sidor. Members without any permission can, as
+    /// before; Läsa without Skriva makes it read-only.
+    /// </summary>
+    public static bool CanEditOwn(Func<string, bool> isInRole) =>
+        !isInRole(Read) || isInRole(Write) || isInRole(SystemAdmin) || isInRole(Administrator);
+
+    /// <summary>May use the Administration pages: Systemadmin or Administratör.</summary>
+    public static bool IsAdministrator(Func<string, bool> isInRole) => isInRole(SystemAdmin) || isInRole(Administrator);
 
     public static string Label(string role) => Staff.FirstOrDefault(s => s.Role == role).Label ?? role;
 
