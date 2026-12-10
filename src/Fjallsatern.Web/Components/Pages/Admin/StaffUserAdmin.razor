@@ -58,14 +58,35 @@
     </MudAlert>
 }
 
-<MudSwitch T="bool" Value="showAllMembers" ValueChanged="ShowAllChanged" Label="Visa även BankID-konton för andelsägare" Color="Color.Primary" Class="mb-2" />
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-2">
+    <MudTextField @bind-Value="search" Placeholder="Sök användare eller andelsägare" Adornment="Adornment.Start"
+                  AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Immediate="true" DebounceInterval="200" Style="min-width:260px" />
+    <MudSelect T="string" @bind-Value="roleFilter" Label="Behörighet" Dense="true" Style="min-width:200px">
+        <MudSelectItem T="string" Value="@AnyRole">Alla</MudSelectItem>
+        @foreach (var p in Roles.Staff)
+        {
+            <MudSelectItem T="string" Value="@p.Role">@p.Label</MudSelectItem>
+        }
+        <MudSelectItem T="string" Value="@NoRole">Utan behörighet</MudSelectItem>
+    </MudSelect>
+    <MudSwitch T="bool" Value="showAllMembers" ValueChanged="ShowAllChanged" Label="Visa även BankID-konton för andelsägare" Color="Color.Primary" />
+    @if (users is not null)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@Visible.Count() av @users.Count</MudText>
+    }
+</MudStack>
 
 <MudSimpleTable Dense="true" Hover="true" Class="mb-4">
     <thead>
         <tr>
-            <th>Användare</th>
-            <th>Andelsägare</th>
-            @foreach (var p in Roles.Staff) { <th style="font-size:0.8rem;text-align:center;padding:4px"><MudTooltip Text="@p.Description">@p.Label</MudTooltip></th> }
+            <th><span class="fs-sort" @onclick="() => SortBy(EmailKey)">Användare @Arrow(EmailKey)</span></th>
+            <th><span class="fs-sort" @onclick="() => SortBy(MemberKey)">Andelsägare @Arrow(MemberKey)</span></th>
+            @foreach (var p in Roles.Staff)
+            {
+                <th style="font-size:0.8rem;text-align:center;padding:4px">
+                    <MudTooltip Text="@p.Description"><span class="fs-sort" @onclick="() => SortBy(p.Role)">@p.Label @Arrow(p.Role)</span></MudTooltip>
+                </th>
+            }
             <th style="padding:4px"></th>
         </tr>
     </thead>
@@ -76,7 +97,11 @@
         }
         else
         {
-            @foreach (var u in users)
+            @if (!Visible.Any())
+            {
+                <tr><td colspan="@(Roles.Staff.Count + 3)">Inga användare matchar sökningen.</td></tr>
+            }
+            @foreach (var u in Visible)
             {
                 var edit = edits[u.Id];
                 var reach = InReach(u);
@@ -159,6 +184,53 @@
     private List<StaffUsers.StaffUser>? users;
     private Dictionary<string, HashSet<string>> edits = [];
     private bool showAllMembers;
+
+    // Search, permission filter and sorting (all in the browser session; the list is small).
+    private const string AnyRole = "*";
+    private const string NoRole = "-";
+    private const string EmailKey = "email";
+    private const string MemberKey = "member";
+    private string? search;
+    private string roleFilter = AnyRole;
+    private string sortKey = EmailKey;
+    private bool sortDescending;
+
+    private IEnumerable<StaffUsers.StaffUser> Visible
+    {
+        get
+        {
+            IEnumerable<StaffUsers.StaffUser> q = users ?? [];
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(u => u.Email.Contains(t, StringComparison.CurrentCultureIgnoreCase)
+                              || (u.MemberName?.Contains(t, StringComparison.CurrentCultureIgnoreCase) ?? false));
+            }
+            if (roleFilter == NoRole) q = q.Where(u => u.Roles.Count == 0);
+            else if (roleFilter != AnyRole) q = q.Where(u => u.Roles.Contains(roleFilter));
+
+            var cmp = StringComparer.CurrentCultureIgnoreCase;
+            IOrderedEnumerable<StaffUsers.StaffUser> sorted = sortKey switch
+            {
+                EmailKey => sortDescending ? q.OrderByDescending(u => u.Email, cmp) : q.OrderBy(u => u.Email, cmp),
+                // Users without a share owner last, whichever direction.
+                MemberKey => sortDescending
+                    ? q.OrderBy(u => u.MemberName is null).ThenByDescending(u => u.MemberName, cmp)
+                    : q.OrderBy(u => u.MemberName is null).ThenBy(u => u.MemberName, cmp),
+                // A permission column: those who have it first (or last when reversed).
+                _ => sortDescending ? q.OrderBy(u => u.Roles.Contains(sortKey)) : q.OrderByDescending(u => u.Roles.Contains(sortKey)),
+            };
+            return sorted.ThenBy(u => u.Email, cmp);
+        }
+    }
+
+    private void SortBy(string key)
+    {
+        if (sortKey == key) sortDescending = !sortDescending;
+        else { sortKey = key; sortDescending = false; }
+    }
+
+    private string Arrow(string key) => sortKey != key ? "" : sortDescending ? "▼" : "▲";
     private bool busy;
 
     private string? newEmail;
