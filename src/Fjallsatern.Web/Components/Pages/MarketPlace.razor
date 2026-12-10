@@ -1,7 +1,7 @@
 @page "/andelar-till-salu"
 @page "/byt-andel"
 @page "/mina-affarer"
-@attribute [Authorize(Policy = Policies.Member)]
+@attribute [Authorize]
 @using System.Security.Claims
 @inject ShareMarket Market
 @inject MarketNotifier Notifier
@@ -9,6 +9,7 @@
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject ILogger<MarketPlace> Logger
+@inject MemberData Data
 
 <PageTitle>Köp, sälj och byt andelar</PageTitle>
 
@@ -18,7 +19,26 @@
     ser ni varandras kontaktuppgifter och gör upp om betalningen. Andelen byter ägare först när ni båda har bekräftat här att affären är klar.
 </MudText>
 
-@if (memberId is null)
+@if (isAdmin)
+{
+    <MudPaper Outlined="true" Class="pa-3 mb-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+            <MudIcon Icon="@Icons.Material.Filled.SupportAgent" Color="Color.Primary" />
+            <MudAutocomplete T="MemberPick" Value="actingFor" ValueChanged="SetActingFor" SearchFunc="SearchMembers" Clearable="true"
+                             DebounceInterval="300" Label="Hjälp en andelsägare: välj medlem" Style="min-width:320px" />
+            @if (actingFor is not null)
+            {
+                <MudText Typo="Typo.body2">Du gör nu allt som <b>@actingFor.Name</b>. Det loggas att du gjorde det åt medlemmen.</MudText>
+            }
+            else if (memberId is null)
+            {
+                <MudText Typo="Typo.body2">Välj en medlem för att lägga ut, anmäla intresse eller bekräfta åt hen.</MudText>
+            }
+        </MudStack>
+    </MudPaper>
+}
+
+@if (memberId is null && !isAdmin)
 {
     <MudAlert Severity="Severity.Info">Du behöver vara registrerad som medlem för att använda marknadsplatsen. Kontakta föreningen.</MudAlert>
 }
@@ -36,7 +56,7 @@ else
                             : "Andelar som ägaren vill byta mot en annan andel, eventuellt med en mellanskillnad.")
                     </MudText>
                     <MudSpacer />
-                    @if (canEdit && ownShares.Count > 0 && newListing is null)
+                    @if (CanAct && ownShares.Count > 0 && newListing is null)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                                    OnClick="() => StartListing(kind)" Style="white-space:nowrap">
@@ -127,7 +147,7 @@ else
                                     }
                                 </MudCardContent>
                                 <MudCardActions>
-                                    @if (!l.IsMine && canEdit && l.Status == ListingStatus.Open && interestFor != l.Id
+                                    @if (!l.IsMine && CanAct && l.Status == ListingStatus.Open && interestFor != l.Id
                                          && l.MyInterest?.Status is not (InterestStatus.Pending or InterestStatus.Accepted))
                                     {
                                         @if (kind == ListingKind.Swap && ownShares.Count == 0)
@@ -165,14 +185,14 @@ else
                         <MudText Typo="Typo.subtitle1"><b>@(l.Kind == ListingKind.Sale ? "Till salu" : "Byte"):</b> @l.Share.Label</MudText>
                         <MudChip T="string" Size="Size.Small" Color="@StatusColor(l.Status)">@StatusText(l.Status)</MudChip>
                         <MudSpacer />
-                        @if (canEdit && l.Status == ListingStatus.Open && editListing?.Id != l.Id)
+                        @if (CanAct && l.Status == ListingStatus.Open && editListing?.Id != l.Id)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Edit" OnClick="() => StartEdit(l)">Ändra</MudButton>
                         }
-                        @if (canEdit && l.Status is ListingStatus.Open or ListingStatus.Reserved)
+                        @if (CanAct && l.Status is ListingStatus.Open or ListingStatus.Reserved)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Undo"
-                                       OnClick="@(() => Run(() => Market.WithdrawListingAsync(memberId!.Value, l.Id), "Annonsen är tillbakadragen."))" Disabled="busy">Dra tillbaka</MudButton>
+                                       OnClick="@(() => Run(() => Market.WithdrawListingAsync(ActingId, l.Id, Actor), "Annonsen är tillbakadragen."))" Disabled="busy">Dra tillbaka</MudButton>
                         }
                     </MudStack>
                     @if (editListing?.Id == l.Id)
@@ -214,17 +234,17 @@ else
                                         <td style="white-space:pre-line">@i.Message</td>
                                         <td>@InterestText(i, seller: true)</td>
                                         <td style="white-space:nowrap">
-                                            @if (canEdit && i.Status == InterestStatus.Pending && l.Status == ListingStatus.Open)
+                                            @if (CanAct && i.Status == InterestStatus.Pending && l.Status == ListingStatus.Open)
                                             {
                                                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.AcceptInterestAsync(memberId!.Value, i.Id), "Du har accepterat intresset. Kontakta köparen och bekräfta när affären är klar."))">Acceptera</MudButton>
+                                                           OnClick="@(() => Run(() => Market.AcceptInterestAsync(ActingId, i.Id, Actor), "Du har accepterat intresset. Kontakta köparen och bekräfta när affären är klar."))">Acceptera</MudButton>
                                             }
-                                            @if (canEdit && i.Status == InterestStatus.Pending)
+                                            @if (CanAct && i.Status == InterestStatus.Pending)
                                             {
                                                 <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.DeclineInterestAsync(memberId!.Value, i.Id), "Du har tackat nej."))">Avböj</MudButton>
+                                                           OnClick="@(() => Run(() => Market.DeclineInterestAsync(ActingId, i.Id, Actor), "Du har tackat nej."))">Avböj</MudButton>
                                             }
-                                            @if (canEdit && i.Status == InterestStatus.Accepted)
+                                            @if (CanAct && i.Status == InterestStatus.Accepted)
                                             {
                                                 @if (!i.SellerConfirmed)
                                                 {
@@ -232,7 +252,7 @@ else
                                                                OnClick="() => Confirm(i.Id, seller: true)">Jag har fått betalt</MudButton>
                                                 }
                                                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.CancelDealAsync(memberId!.Value, i.Id), "Affären är avbruten och andelen är utlagd igen."))">Avbryt affären</MudButton>
+                                                           OnClick="@(() => Run(() => Market.CancelDealAsync(ActingId, i.Id, Actor), "Affären är avbruten och andelen är utlagd igen."))">Avbryt affären</MudButton>
                                             }
                                         </td>
                                     </tr>
@@ -256,15 +276,15 @@ else
                         <MudText Typo="Typo.subtitle1"><b>@(l.Kind == ListingKind.Sale ? "Köp" : "Byte"):</b> @l.Share.Label</MudText>
                         <MudChip T="string" Size="Size.Small">@InterestText(i, seller: false)</MudChip>
                         <MudSpacer />
-                        @if (canEdit && i.Status == InterestStatus.Accepted && !i.BuyerConfirmed)
+                        @if (CanAct && i.Status == InterestStatus.Accepted && !i.BuyerConfirmed)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
                                        OnClick="() => Confirm(i.Id, seller: false)">@(l.Kind == ListingKind.Sale ? "Jag har betalat" : "Affären är klar")</MudButton>
                         }
-                        @if (canEdit && i.Status is InterestStatus.Pending or InterestStatus.Accepted)
+                        @if (CanAct && i.Status is InterestStatus.Pending or InterestStatus.Accepted)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="busy"
-                                       OnClick="@(() => Run(() => Market.WithdrawInterestAsync(memberId!.Value, i.Id), "Din intresseanmälan är tillbakadragen."))">Dra tillbaka</MudButton>
+                                       OnClick="@(() => Run(() => Market.WithdrawInterestAsync(ActingId, i.Id, Actor), "Din intresseanmälan är tillbakadragen."))">Dra tillbaka</MudButton>
                         }
                     </MudStack>
                     <MudText Typo="Typo.body2">
@@ -286,7 +306,21 @@ else
 
 @code {
     private int? memberId;
+    private bool isAdmin;
+    private string? userName;
+    private MemberPick? actingFor;
     private bool canEdit;
+    private bool CanAct => canEdit && ActingIdOrNull is not null;
+
+    public sealed record MemberPick(int Id, string Code, string Name)
+    {
+        public override string ToString() => $"{Name} ({Code})";
+    }
+
+    /// <summary>The member the page works as: the one an administrator picked, otherwise the signed-in member.</summary>
+    private int ActingId => actingFor?.Id ?? memberId ?? 0;
+    private int? ActingIdOrNull => actingFor?.Id ?? memberId;
+    private ShareActor Actor => new(userName, actingFor is not null && actingFor.Id != memberId);
     private bool busy;
     private int tab;
     private int pendingForMe;
@@ -325,6 +359,8 @@ else
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         memberId = int.TryParse(user.FindFirstValue(AppClaimTypes.MemberId), out var id) ? id : null;
+        isAdmin = Roles.IsAdministrator(user.IsInRole);
+        userName = user.Identity?.Name;
         canEdit = Roles.CanEditOwn(user.IsInRole);
         var path = Nav.ToBaseRelativePath(Nav.Uri);
         tab = path.StartsWith("byt-andel", StringComparison.OrdinalIgnoreCase) ? 1
@@ -334,7 +370,13 @@ else
 
     private async Task LoadAsync()
     {
-        if (memberId is not int id) return;
+        if (ActingIdOrNull is not int id)
+        {
+            // An administrator without a member of their own still sees what is listed.
+            ownShares = []; mine = []; interested = []; pendingForMe = 0;
+            listings = isAdmin ? await Market.ListingsAsync(0) : [];
+            return;
+        }
         ownShares = await Market.OwnSharesAsync(id);
         listings = await Market.ListingsAsync(id);
         (mine, interested) = await Market.MineAsync(id);
@@ -354,7 +396,7 @@ else
     {
         if (newListing?.ShareId is not int shareId) return;
         var kind = newListing.Kind;
-        if (await Run(() => Market.CreateListingAsync(memberId!.Value, shareId, kind, newListing.PriceText, newListing.Description),
+        if (await Run(() => Market.CreateListingAsync(ActingId, shareId, kind, newListing.PriceText, newListing.Description, Actor),
                       kind == ListingKind.Sale ? "Andelen är utlagd till salu." : "Andelen är utlagd för byte."))
             newListing = null;
     }
@@ -365,7 +407,7 @@ else
     {
         if (editListing is null) return;
         var e = editListing;
-        if (await Run(() => Market.UpdateListingAsync(memberId!.Value, e.Id, e.PriceText, e.Description), "Annonsen är ändrad."))
+        if (await Run(() => Market.UpdateListingAsync(ActingId, e.Id, e.PriceText, e.Description, Actor), "Annonsen är ändrad."))
             editListing = null;
     }
 
@@ -379,7 +421,7 @@ else
     {
         if (interest is null) return;
         var i = interest;
-        if (await Run(() => Market.RegisterInterestAsync(memberId!.Value, l.Id, i.OfferedShareId, i.PriceText, i.Message),
+        if (await Run(() => Market.RegisterInterestAsync(ActingId, l.Id, i.OfferedShareId, i.PriceText, i.Message, Actor),
                       "Din intresseanmälan är skickad till ägaren."))
         {
             interestFor = null;
@@ -388,12 +430,12 @@ else
     }
 
     private Task Confirm(int interestId, bool seller) =>
-        Run(() => Market.ConfirmAsync(memberId!.Value, interestId), null);
+        Run(() => Market.ConfirmAsync(ActingId, interestId, Actor), null);
 
     /// <summary>Runs an action, shows the outcome, tells the other party and reloads. Returns whether it succeeded.</summary>
     private async Task<bool> Run(Func<Task<MarketResult>> action, string? success)
     {
-        if (!canEdit || memberId is null) return false;
+        if (!canEdit || ActingIdOrNull is null) return false;
         busy = true;
         try
         {
@@ -404,7 +446,7 @@ else
                 return false;
             }
             var ev = result.Event;
-            Logger.LogInformation("Audit: member {Member} market action {Kind} on listing {Listing}", memberId, ev?.Kind, ev?.ListingId);
+            Logger.LogInformation("Audit: {User} market action {Kind} on listing {Listing} as member {Member}", userName, ev?.Kind, ev?.ListingId, ActingId);
             Snackbar.Add(ev?.Kind switch
             {
                 MarketEventKind.Completed => "Affären är klar och andelen har bytt ägare.",
@@ -416,6 +458,28 @@ else
             return true;
         }
         finally { busy = false; }
+    }
+
+    private async Task SetActingFor(MemberPick? pick)
+    {
+        actingFor = pick;
+        newListing = null; editListing = null; interestFor = null; interest = null;
+        await LoadAsync();
+    }
+
+    private async Task<IEnumerable<MemberPick>> SearchMembers(string? text, CancellationToken ct)
+    {
+        if (!isAdmin) return [];
+        await using var db = await Data.OpenAsync(ct);
+        var q = db.Members.AsNoTracking().Where(m => m.Status == MemberStatus.Active);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            var t = text.Trim();
+            q = q.Where(m => m.MemberCode.Contains(t) || m.FirstName.Contains(t) || m.LastName.Contains(t));
+        }
+        return await q.OrderBy(m => m.LastName).ThenBy(m => m.FirstName).Take(20)
+            .Select(m => new MemberPick(m.Id, m.MemberCode, (m.FirstName + " " + m.LastName).Trim()))
+            .ToListAsync(ct);
     }
 
     private static string ContactText(MarketContact c) =>

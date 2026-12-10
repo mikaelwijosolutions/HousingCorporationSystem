@@ -392,7 +392,7 @@ else
         try
         {
             await using var db = await Data.OpenAsync();
-            var result = await CoOwners.AddAsync(db, Protector, shareId, coOwner);
+            var result = await CoOwners.AddAsync(db, Protector, shareId, coOwner, new ShareActor(user.Identity?.Name, true));
             if (!result.Succeeded)
             {
                 foreach (var e in result.Errors) Snackbar.Add(e, Severity.Error);

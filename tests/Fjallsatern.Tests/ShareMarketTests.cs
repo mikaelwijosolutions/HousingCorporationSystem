@@ -130,4 +130,34 @@ public class ShareMarketTests
         using var seller = t.Factory.Create(DataScope.ForMember(t.AnnaId));
         Assert.Single(await seller.ShareInterests.ToListAsync());
     }
+
+    [Fact]
+    public async Task Everything_is_logged_with_who_did_it()
+    {
+        using var t = new TestDb();
+        var market = new ShareMarket(t.Factory, Protector);
+        var admin = new ShareActor("admin@example.com", true);
+        Ok(await market.CreateListingAsync(t.AnnaId, 101, ListingKind.Sale, "100 000", null, admin));
+        var listingId = (await market.ListingsAsync(t.AnnaId)).Single().Id;
+        Ok(await market.RegisterInterestAsync(t.BertilId, listingId, null, null, null, new ShareActor("bertil", false)));
+        var interestId = (await market.MineAsync(t.AnnaId)).Mine.Single().Interests.Single().Id;
+        Ok(await market.AcceptInterestAsync(t.AnnaId, interestId, admin));
+        Ok(await market.ConfirmAsync(t.AnnaId, interestId, admin));
+        Ok(await market.ConfirmAsync(t.BertilId, interestId, new ShareActor("bertil", false)));
+
+        using var db = t.Factory.Create(DataScope.Staff);
+        var log = await db.ShareEvents.OrderBy(e => e.Id).ToListAsync();
+        Assert.Equal(new[] { "listing.created", "interest.registered", "interest.accepted", "deal.confirmed", "deal.confirmed", "transfer", "deal.completed" },
+                     log.Select(e => e.Action));
+        Assert.All(log, e => Assert.Equal((int?)101, e.ShareId));
+        var created = log[0];
+        Assert.Equal(("admin@example.com", true, t.AnnaId, "Anna A", "0101000000"),
+                     (created.Actor, created.ByAdministrator, created.MemberId!.Value, created.MemberName, created.SearchCode));
+        Assert.False(log[1].ByAdministrator);
+        Assert.Equal(ShareMarket.RecordedBy, log[5].Actor);
+
+        // Members never see the log.
+        using var member = t.Factory.Create(DataScope.ForMember(t.BertilId));
+        Assert.Empty(await member.ShareEvents.ToListAsync());
+    }
 }
