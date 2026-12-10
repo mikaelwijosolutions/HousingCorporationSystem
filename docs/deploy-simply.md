@@ -117,22 +117,32 @@ so this file can't be downloaded from the web.
 
 ## 6. Deploy the app
 
-### Option A: GitHub Actions (recommended)
+### Option A: GitHub Actions (recommended, and how Claude deploys)
+
+Same setup as the Skumpa project.
 
 1. GitHub > repository **Settings > Environments > New environment**: `production`.
-   Optionally add yourself as required reviewer.
-2. In that environment add these secrets (values from the simply.com control panel, Web Deploy / login details):
+   If you want to approve every deploy, add yourself under **Required reviewers**.
+2. **Settings > Secrets and variables > Actions**. Find the values in the simply.com control panel
+   (login details / Web Deploy):
 
-   | Secret | Example |
-   | --- | --- |
-   | `SIMPLY_SERVER` | `https://nt8.unoeuro.com:8172` (your server, with port 8172) |
-   | `SIMPLY_SITE` | `hcs.wijosolutions.se` |
-   | `SIMPLY_USERNAME` | your FTP/Web Deploy user |
-   | `SIMPLY_PASSWORD` | its password |
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Variable | `SIMPLY_SERVER` | Web Deploy server, e.g. `nt38.unoeuro.com` |
+   | Variable | `SIMPLY_USERNAME` | Web Deploy / FTP user, usually the domain, e.g. `wijosolutions.se` |
+   | Variable | `SIMPLY_SITE` | `hcs.wijosolutions.se` |
+   | Secret | `SIMPLY_PASSWORD` | the Web Deploy / FTP password |
+   | Secret | `DB_CONNECTION_PRODUCTION` | the connection string from step 2. Optional: when set, migrations run automatically before each deploy |
 
-3. **Actions > Deploy to simply.com > Run workflow** on `main`. It runs the tests, publishes a self-contained
-   win-x86 build, stops the app pool, copies the files, and starts the pool again. Files that exist only on the
-   server (`appsettings.Production.json`, `App_Data`) are left alone.
+3. Deploy in either of these ways:
+   * **Actions > Deploy to simply.com > Run workflow** (choose `all`, `migrations` or `app`), or
+   * push the commit you want live to the branch `deploy/production`. This is how Claude deploys,
+     because it can push branches but can't press "Run workflow":
+     `git push origin main:deploy/production`.
+
+The workflow runs the tests, runs migrations (if `DB_CONNECTION_PRODUCTION` is set), publishes a self-contained
+win-x86 build and sends it with Web Deploy. App-offline is on during the copy. Files that exist only on the server
+(`appsettings.Production.json`, `App_Data`) are never replaced or deleted. Pushes to `main` do **not** deploy.
 
 If the deploy can't find the site, try `SIMPLY_SITE` = `wijosolutions.se` and ask simply.com support what Web Deploy
 site name the subdomain has.
@@ -174,6 +184,6 @@ and stores it in `Simply.pubxml.user`, which git ignores.
 
 ## Updating later
 
-* Code: run the **Deploy to simply.com** workflow again.
-* New database migrations: run step 4's `migrate` command from your PC **before** deploying the new code.
+* Code: run the **Deploy to simply.com** workflow, or push to `deploy/production`.
+* New database migrations: run automatically when `DB_CONNECTION_PRODUCTION` is set; otherwise run step 4's `migrate` command from your PC **before** deploying.
 * Settings: edit `appsettings.Production.json` by FTP and restart the app pool.
