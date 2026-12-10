@@ -17,13 +17,13 @@
             <MudNavLink Href="admin/andelar" Icon="@Icons.Material.Outlined.ViewList">Andelar</MudNavLink>
             <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Outlined.Receipt">Årsavgift</MudNavLink>
         </AuthorizeView>
-        <AuthorizeView Policy="@Policies.Export" Context="export">
+        <AuthorizeView Policy="@Policies.Reports" Context="reports">
             <MudNavLink Href="@ExportEndpoints.MembersPath.TrimStart('/')" Target="_blank" Icon="@Icons.Material.Outlined.Download">Exportera medlemsregister</MudNavLink>
         </AuthorizeView>
         <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
             <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Outlined.Hub">Integrationer</MudNavLink>
         </AuthorizeView>
-        <AuthorizeView Policy="@Policies.SystemAdmin" Context="sysadmin">
+        <AuthorizeView Policy="@Policies.Users" Context="users">
             <MudNavLink Href="admin/anvandare" Icon="@Icons.Material.Outlined.ManageAccounts">Användare</MudNavLink>
         </AuthorizeView>
     </AuthorizeView>

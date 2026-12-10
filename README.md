@@ -34,16 +34,17 @@ Staff permissions are Identity roles and can be combined on one user:
 
 | Permission | Role | Gives |
 | --- | --- | --- |
-| Systemadmin | `SystemAdmin` | Everything: the Administration pages (members, fees, cabins, arrivals), users and permissions |
-| Administratör | `Administrator` | The Administration pages; not users, permissions or personnummer |
+| Systemadmin | `SystemAdmin` | Everything: the Administration pages, users and all permissions, **Administration > Integrationer** (OAuth2 settings for external systems) |
+| Administratör | `Administrator` | The Administration pages and users, but may only grant permissions up to their own level (Administratör, Skriva, Läsa, plus Rapporter/Exportera if they have them) and can't change a Systemadmin |
 | Skriva | `Write` | Own data and cabin on Mina sidor; may change contact details and answer arrivals |
 | Läsa | `Read` | Own data and cabin on Mina sidor, read-only (unless also Skriva) |
-| Rapporter | `Reports` | Reports (policy ready for the coming PDF reports) |
-| Exportera | `Export` | Exports, e.g. customers to Spiris (policy ready for the export) |
-| Integrera | `Integrate` | **Administration > Integrationer**: OAuth2 settings and connection for external systems |
+| Rapporter | `Reports` | Reports, including the member register export to Excel |
+| Exportera | `Export` | Exports to the accounting system, e.g. customers to Spiris (policy ready for the export) |
 
 Läsa and Skriva give no admin access: those users only see their own linked share owner on Mina sidor.
-Systemadmin, Administratör, Rapporter and Exportera see every member's data; Integrera alone sees none.
+Systemadmin, Administratör, Rapporter and Exportera see every member's data.
+The old Integrera permission (`Integrate`) is no longer assignable and grants nothing; integrations are Systemadmin-only.
+Nobody can delete, lock or take Systemadmin/Administratör away from themselves, and there is always at least one Systemadmin.
 The migration that added these turned the old `Admin` role into Systemadmin and `Board` into Läsa.
 
 ## Integrations (Spiris)

@@ -7,9 +7,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Fjallsatern.Web.Services;
 
 /// <summary>
-/// User and permission management for Systemadmin. Each call uses its own DI scope, so a long-lived
-/// Blazor circuit never works on a stale UserManager/DbContext. Every call checks that the caller is
-/// Systemadmin, and refuses changes that would leave nobody (or the caller) without Systemadmin.
+/// User and permission management for Systemadmin and Administratör. Each call uses its own DI scope, so a
+/// long-lived Blazor circuit never works on a stale UserManager/DbContext. Every call checks the caller:
+/// an Administratör may only grant permissions up to their own level (<see cref="Roles.Grantable"/>) and may
+/// not change a Systemadmin. Nobody can delete, lock or demote themselves, and there is always a Systemadmin.
 /// </summary>
 public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider auth, SmtpEmailSender mail, ILogger<StaffUsers> logger)
 {
@@ -27,7 +28,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     /// <param name="includeAllMembers">Also list BankID-only member logins (there can be hundreds).</param>
     public async Task<List<StaffUser>> ListAsync(bool includeAllMembers = false)
     {
-        await RequireSystemAdminAsync();
+        await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var staffRoles = Roles.Staff.Select(s => s.Role).ToList();
@@ -42,7 +43,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             .Where(u => includeAllMembers || ids.Contains(u.Id) || u.MemberId == null || u.Email != null)
             .ToListAsync();
         var memberIds = users.Where(u => u.MemberId != null).Select(u => u.MemberId!.Value).ToList();
-        // Systemadmin only (checked above): names of the linked members, past the member filter.
+        // Systemadmin/Administratör only (checked above): names of the linked members, past the member filter.
         var names = await db.Members.IgnoreQueryFilters().AsNoTracking().Where(m => memberIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => $"{(m.LastName + " " + m.FirstName).Trim()} ({m.MemberCode})");
         var now = DateTimeOffset.UtcNow;
@@ -57,7 +58,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     /// <summary>The user linked to the member, if any (a BankID login or an invited user).</summary>
     public async Task<StaffUser?> ForMemberAsync(int memberId)
     {
-        await RequireSystemAdminAsync();
+        await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -71,7 +72,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     /// <summary>Members whose name or Ägar-id matches, for linking a user to a share owner.</summary>
     public async Task<List<MemberOption>> SearchMembersAsync(string? text, CancellationToken ct = default)
     {
-        await RequireSystemAdminAsync();
+        await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var q = db.Members.IgnoreQueryFilters().AsNoTracking();
@@ -91,11 +92,14 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     /// </summary>
     public async Task<InviteResult> InviteAsync(string email, IEnumerable<string> roles, int? memberId, string baseUri)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         email = email.Trim();
+        var wanted = ValidRoles(roles);
+        if (wanted.FirstOrDefault(r => !me.Grantable.Contains(r)) is { } notAllowed)
+            return new(Fail($"Du får inte ge behörigheten {Roles.Label(notAllowed)}."), false, null);
         if (!System.Net.Mail.MailAddress.TryCreate(email, out _))
             return new(Fail("Ange en giltig e-postadress."), false, null);
         if (await um.FindByEmailAsync(email) is not null)
@@ -106,40 +110,41 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
         var result = await um.CreateAsync(user);
         if (!result.Succeeded) return new(result, false, null);
-        var wanted = ValidRoles(roles);
         if (wanted.Count > 0) result = await um.AddToRolesAsync(user, wanted);
         if (result.Succeeded && memberId is not null) result = await LinkCoreAsync(um, db, user, memberId);
         if (!result.Succeeded) return new(result, false, null);
-        logger.LogInformation("Audit: {Admin} invited {User} with permissions {Roles}, member {MemberId}", me, email, string.Join(",", wanted), memberId);
+        logger.LogInformation("Audit: {Admin} invited {User} with permissions {Roles}, member {MemberId}", me.Name, email, string.Join(",", wanted), memberId);
         return await SendInviteAsync(um, db, user, baseUri);
     }
 
     /// <summary>Sends a new invitation / password link to an existing user.</summary>
     public async Task<InviteResult> ResendInviteAsync(string userId, string baseUri)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
+        if (await OutOfReachAsync(um, me, user) is { } denied) return new(denied, false, null);
         if (string.IsNullOrEmpty(user.Email)) return new(Fail("Användaren har ingen e-postadress."), false, null);
-        logger.LogInformation("Audit: {Admin} sent a new password link to {User}", me, user.Email);
+        logger.LogInformation("Audit: {Admin} sent a new password link to {User}", me.Name, user.Email);
         return await SendInviteAsync(um, db, user, baseUri);
     }
 
     /// <summary>Links a user to a share owner (or unlinks with null). The user then sees that owner's data under Mina sidor.</summary>
     public async Task<IdentityResult> LinkMemberAsync(string userId, int? memberId)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
+        if (await OutOfReachAsync(um, me, user) is { } denied) return denied;
         if (user.MemberId == memberId) return IdentityResult.Success;
         if (memberId is null && user.Email is null)
             return Fail("Kontot skapades med BankID och har ingen e-post. Det kan inte kopplas loss, spärra det i stället.");
         var result = await LinkCoreAsync(um, db, user, memberId);
-        logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me, user.Email, memberId);
+        logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me.Name, user.Email, memberId);
         return result;
     }
 
@@ -215,20 +220,24 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
 
     public async Task<IdentityResult> SetRolesAsync(string userId, IEnumerable<string> roles)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
-        var wanted = ValidRoles(roles);
+        if (await OutOfReachAsync(um, me, user) is { } denied) return denied;
+        var requested = ValidRoles(roles);
         var current = (await um.GetRolesAsync(user)).Where(r => Roles.Staff.Any(s => s.Role == r)).ToList();
+        if (requested.Concat(current).Distinct()
+                .FirstOrDefault(r => requested.Contains(r) != current.Contains(r) && !me.Grantable.Contains(r)) is { } notAllowed)
+            return Fail($"Du får inte ändra behörigheten {Roles.Label(notAllowed)}.");
+        var wanted = Roles.MergeRoles(current, requested, me.Grantable);
 
-        if (current.Contains(Roles.SystemAdmin) && !wanted.Contains(Roles.SystemAdmin))
-        {
-            if (user.Id == await CurrentUserIdAsync())
-                return Fail("Du kan inte ta bort Systemadmin från dig själv.");
-            if ((await um.GetUsersInRoleAsync(Roles.SystemAdmin)).Count <= 1)
-                return Fail("Det måste finnas minst en Systemadmin.");
-        }
+        foreach (var own in new[] { Roles.SystemAdmin, Roles.Administrator })
+            if (user.Id == me.Id && current.Contains(own) && !wanted.Contains(own))
+                return Fail($"Du kan inte ta bort {Roles.Label(own)} från dig själv.");
+        if (current.Contains(Roles.SystemAdmin) && !wanted.Contains(Roles.SystemAdmin)
+            && (await um.GetUsersInRoleAsync(Roles.SystemAdmin)).Count <= 1)
+            return Fail("Det måste finnas minst en Systemadmin.");
 
         var remove = current.Except(wanted).ToList();
         var add = wanted.Except(current).ToList();
@@ -237,36 +246,38 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         if (result.Succeeded && add.Count > 0) result = await um.AddToRolesAsync(user, add);
         // Makes the user's open sessions pick up the change at the next revalidation (within 30 minutes).
         if (result.Succeeded) await um.UpdateSecurityStampAsync(user);
-        logger.LogInformation("Audit: {Admin} set permissions of {User} to {Roles}", me, user.Email, string.Join(",", wanted));
+        logger.LogInformation("Audit: {Admin} set permissions of {User} to {Roles}", me.Name, user.Email, string.Join(",", wanted));
         return result;
     }
 
     /// <summary>Deletes a login. The member data it may be linked to is kept.</summary>
     public async Task<IdentityResult> DeleteAsync(string userId)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
-        if (user.Id == await CurrentUserIdAsync()) return Fail("Du kan inte ta bort dig själv.");
+        if (user.Id == me.Id) return Fail("Du kan inte ta bort dig själv.");
+        if (await OutOfReachAsync(um, me, user) is { } denied) return denied;
         if (await um.IsInRoleAsync(user, Roles.SystemAdmin) && (await um.GetUsersInRoleAsync(Roles.SystemAdmin)).Count <= 1)
             return Fail("Det måste finnas minst en Systemadmin.");
         var result = await um.DeleteAsync(user);
-        logger.LogInformation("Audit: {Admin} deleted user {User} (member {MemberId})", me, user.Email ?? user.UserName, user.MemberId);
+        logger.LogInformation("Audit: {Admin} deleted user {User} (member {MemberId})", me.Name, user.Email ?? user.UserName, user.MemberId);
         return result;
     }
 
     public async Task<IdentityResult> SetLockedAsync(string userId, bool locked)
     {
-        var me = await RequireSystemAdminAsync();
+        var me = await RequireCallerAsync();
         await using var scope = scopes.CreateAsyncScope();
         var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
-        if (locked && user.Id == await CurrentUserIdAsync()) return Fail("Du kan inte spärra dig själv.");
+        if (locked && user.Id == me.Id) return Fail("Du kan inte spärra dig själv.");
+        if (await OutOfReachAsync(um, me, user) is { } denied) return denied;
         await um.SetLockoutEnabledAsync(user, true);
         var result = await um.SetLockoutEndDateAsync(user, locked ? DateTimeOffset.MaxValue : null);
         if (result.Succeeded) await um.UpdateSecurityStampAsync(user);
-        logger.LogInformation("Audit: {Admin} {Action} user {User}", me, locked ? "locked" : "unlocked", user.Email);
+        logger.LogInformation("Audit: {Admin} {Action} user {User}", me.Name, locked ? "locked" : "unlocked", user.Email);
         return result;
     }
 
@@ -275,13 +286,23 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
 
     private static IdentityResult Fail(string message) => IdentityResult.Failed(new IdentityError { Description = message });
 
-    private async Task<string?> CurrentUserIdAsync() =>
-        (await auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+    /// <summary>The signed-in user managing users, and the permissions they may grant.</summary>
+    public sealed record Caller(string Id, string Name, bool IsSystemAdmin, IReadOnlySet<string> Grantable);
 
-    private async Task<string> RequireSystemAdminAsync()
+    /// <summary>The current user's rights here, for the pages to show only what they may change.</summary>
+    public Task<Caller> CurrentCallerAsync() => RequireCallerAsync();
+
+    /// <summary>An Administratör may not change a Systemadmin's account.</summary>
+    private static async Task<IdentityResult?> OutOfReachAsync(UserManager<ApplicationUser> um, Caller me, ApplicationUser user) =>
+        !me.IsSystemAdmin && await um.IsInRoleAsync(user, Roles.SystemAdmin)
+            ? Fail("Bara en Systemadmin kan ändra en Systemadmins konto.")
+            : null;
+
+    private async Task<Caller> RequireCallerAsync()
     {
         var user = (await auth.GetAuthenticationStateAsync()).User;
-        if (!user.IsInRole(Roles.SystemAdmin)) throw new UnauthorizedAccessException("Kräver Systemadmin.");
-        return user.Identity?.Name ?? "?";
+        if (!Roles.IsAdministrator(user.IsInRole)) throw new UnauthorizedAccessException("Kräver Systemadmin eller Administratör.");
+        return new(user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", user.Identity?.Name ?? "?",
+                   user.IsInRole(Roles.SystemAdmin), Roles.Grantable(user.IsInRole));
     }
 }

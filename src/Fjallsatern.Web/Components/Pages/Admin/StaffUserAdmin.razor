@@ -1,5 +1,5 @@
 @page "/admin/anvandare"
-@attribute [Authorize(Policy = Policies.SystemAdmin)]
+@attribute [Authorize(Policy = Policies.Users)]
 @inject StaffUsers Staff
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
@@ -14,6 +14,10 @@
     Är kontot kopplat till en andelsägare ser användaren dennes andelar och avgifter under Mina sidor.
     Koppla med länkikonen i kolumnen Andelsägare. Har ägaren redan loggat in med BankID ersätts det kontot, och nästa BankID-inloggning hamnar i den kopplade användaren.
     Behörigheterna kan kombineras. Ändringar slår igenom för en inloggad användare inom 30 minuter.
+    @if (me is { IsSystemAdmin: false })
+    {
+        <br />Som Administratör kan du bara ge behörigheter upp till din egen nivå, och du kan inte ändra en Systemadmin.
+    }
 </MudText>
 
 @if (!Mail.IsConfigured)
@@ -33,7 +37,7 @@
             </MudItem>
             <MudItem xs="12">
                 <MudStack Row="true" Wrap="Wrap.Wrap">
-                    @foreach (var p in Roles.Staff)
+                    @foreach (var p in Roles.Staff.Where(p => CanGrant(p.Role)))
                     {
                         <MudCheckBox T="bool" Value="newRoles.Contains(p.Role)" ValueChanged="v => Toggle(newRoles, p.Role, v)" Label="@p.Label" />
                     }
@@ -75,6 +79,7 @@
             @foreach (var u in users)
             {
                 var edit = edits[u.Id];
+                var reach = InReach(u);
                 <tr>
                     <td style="word-break:break-all;min-width:160px">
                         @u.Email
@@ -95,9 +100,12 @@
                         else
                         {
                             @(u.MemberName ?? "–")
-                            <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till andelsägare"
-                                           OnClick="() => { linking = u.Id; linkMember = null; }" />
-                            @if (u.MemberId is not null && u.Email.Contains('@'))
+                            @if (reach)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till andelsägare"
+                                               OnClick="() => { linking = u.Id; linkMember = null; }" />
+                            }
+                            @if (reach && u.MemberId is not null && u.Email.Contains('@'))
                             {
                                 <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Size="Size.Small" Title="Koppla loss" OnClick="() => Unlink(u)" />
                             }
@@ -105,22 +113,32 @@
                     </td>
                     @foreach (var p in Roles.Staff)
                     {
-                        <td style="text-align:center;padding:0"><MudCheckBox T="bool" Dense="true" Size="Size.Small" Value="edit.Contains(p.Role)" ValueChanged="v => Toggle(edit, p.Role, v)" /></td>
+                        <td style="text-align:center;padding:0"><MudCheckBox T="bool" Dense="true" Size="Size.Small" Value="edit.Contains(p.Role)" ValueChanged="v => Toggle(edit, p.Role, v)"
+                                                                               Disabled="@(!reach || !CanGrant(p.Role) || IsOwnProtectedRole(u, p.Role))" /></td>
                     }
                     <td style="white-space:nowrap;padding:0 4px">
-                        <MudTooltip Text="Spara behörigheter">
-                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary"
-                                           Variant="@(edit.SetEquals(u.Roles) ? Variant.Text : Variant.Filled)"
-                                           Disabled="edit.SetEquals(u.Roles)" OnClick="() => SaveRoles(u)" />
-                        </MudTooltip>
-                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="Fler åtgärder">
-                            <MudMenuItem Icon="@(u.Locked ? Icons.Material.Filled.LockOpen : Icons.Material.Filled.Lock)" OnClick="() => ToggleLock(u)">@(u.Locked ? "Lås upp" : "Spärra")</MudMenuItem>
-                            @if (u.Email.Contains('@'))
-                            {
-                                <MudMenuItem Icon="@Icons.Material.Filled.Email" OnClick="() => Resend(u)">@(u.HasPassword ? "Skicka lösenordslänk" : "Skicka inbjudan igen")</MudMenuItem>
-                            }
-                            <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => Delete(u)">Ta bort användare</MudMenuItem>
-                        </MudMenu>
+                        @if (reach)
+                        {
+                            <MudTooltip Text="Spara behörigheter">
+                                <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary"
+                                               Variant="@(edit.SetEquals(u.Roles) ? Variant.Text : Variant.Filled)"
+                                               Disabled="edit.SetEquals(u.Roles)" OnClick="() => SaveRoles(u)" />
+                            </MudTooltip>
+                            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="Fler åtgärder">
+                                @if (!IsMe(u))
+                                {
+                                    <MudMenuItem Icon="@(u.Locked ? Icons.Material.Filled.LockOpen : Icons.Material.Filled.Lock)" OnClick="() => ToggleLock(u)">@(u.Locked ? "Lås upp" : "Spärra")</MudMenuItem>
+                                }
+                                @if (u.Email.Contains('@'))
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Email" OnClick="() => Resend(u)">@(u.HasPassword ? "Skicka lösenordslänk" : "Skicka inbjudan igen")</MudMenuItem>
+                                }
+                                @if (!IsMe(u))
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => Delete(u)">Ta bort användare</MudMenuItem>
+                                }
+                            </MudMenu>
+                        }
                     </td>
                 </tr>
             }
@@ -152,7 +170,21 @@
     private string? linking;
     private StaffUsers.MemberOption? linkMember;
 
-    protected override Task OnInitializedAsync() => Load();
+    private StaffUsers.Caller? me;
+
+    protected override async Task OnInitializedAsync()
+    {
+        me = await Staff.CurrentCallerAsync();
+        await Load();
+    }
+
+    private bool CanGrant(string role) => me?.Grantable.Contains(role) == true;
+    private bool IsMe(StaffUsers.StaffUser u) => u.Id == me?.Id;
+    /// <summary>An Administratör can't touch a Systemadmin's account.</summary>
+    private bool InReach(StaffUsers.StaffUser u) => me is { IsSystemAdmin: true } || !u.Roles.Contains(Roles.SystemAdmin);
+    /// <summary>Nobody can take Systemadmin or Administratör away from themselves.</summary>
+    private bool IsOwnProtectedRole(StaffUsers.StaffUser u, string role) =>
+        IsMe(u) && u.Roles.Contains(role) && role is Roles.SystemAdmin or Roles.Administrator;
 
     private async Task Load()
     {
