@@ -45,7 +45,7 @@ public class ShareWeekFinderTests
     [Fact]
     public void Past_and_next_years_skip_missing_week_53()
     {
-        Assert.Equal([2025, 2024], ShareWeekFinder.PastYearsFor(10, Today, 2));
+        Assert.Equal([2026, 2025], ShareWeekFinder.PastYearsFor(10, Today, 2)); // week 10 of 2026 has ended
         Assert.Equal([2025, 2024], ShareWeekFinder.PastYearsFor(50, Today, 2)); // week 50 of 2026 hasn't ended
         Assert.Equal(2026, ShareWeekFinder.NextYearFor(50, Today));
         Assert.Equal(2027, ShareWeekFinder.NextYearFor(10, Today));
