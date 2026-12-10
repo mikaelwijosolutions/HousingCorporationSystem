@@ -16,9 +16,9 @@
         <MudItem xs="12" md="6">
             <MudText Typo="Typo.subtitle2" Class="mb-1">Ägare</MudText>
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudNumericField T="int?" @bind-Value="minAge" Label="Ålder från" Min="0" Max="120" Clearable="true" Style="max-width:120px" Immediate="true" DebounceInterval="300" />
-                <MudNumericField T="int?" @bind-Value="maxAge" Label="Ålder till" Min="0" Max="120" Clearable="true" Style="max-width:120px" Immediate="true" DebounceInterval="300" />
-                <MudSelect T="Gender" @bind-Value="gender" Label="Kön" Style="max-width:140px">
+                <MudNumericField T="int?" @bind-Value="minAge" Label="Ålder från" Min="0" Max="120" Clearable="true" Style="width:140px" Immediate="true" DebounceInterval="300" />
+                <MudNumericField T="int?" @bind-Value="maxAge" Label="Ålder till" Min="0" Max="120" Clearable="true" Style="width:140px" Immediate="true" DebounceInterval="300" />
+                <MudSelect T="Gender" @bind-Value="gender" Label="Kön" Style="width:170px">
                     <MudSelectItem T="Gender" Value="Gender.Unknown">Alla</MudSelectItem>
                     <MudSelectItem T="Gender" Value="Gender.Female">Kvinna</MudSelectItem>
                     <MudSelectItem T="Gender" Value="Gender.Male">Man</MudSelectItem>
@@ -31,13 +31,13 @@
         <MudItem xs="12" md="6">
             <MudText Typo="Typo.subtitle2" Class="mb-1">Användning</MudText>
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudSelect T="UsageFilter" @bind-Value="usage" Label="Visa" Style="min-width:260px">
+                <MudSelect T="UsageFilter" @bind-Value="usage" Label="Visa" Style="width:320px">
                     <MudSelectItem T="UsageFilter" Value="UsageFilter.All">Alla veckor</MudSelectItem>
                     <MudSelectItem T="UsageFilter" Value="UsageFilter.Unused">Inte använda de senaste åren</MudSelectItem>
                     <MudSelectItem T="UsageFilter" Value="UsageFilter.NotComingNext">Svarat "Kommer inte" nästa gång</MudSelectItem>
                     <MudSelectItem T="UsageFilter" Value="UsageFilter.NotAnsweredNext">Inte svarat för nästa gång</MudSelectItem>
                 </MudSelect>
-                <MudSelect T="int" Value="years" ValueChanged="YearsChanged" Label="Antal år bakåt" Style="max-width:130px">
+                <MudSelect T="int" Value="years" ValueChanged="YearsChanged" Label="Antal år bakåt" Style="width:170px">
                     @for (var i = 1; i <= 5; i++)
                     {
                         var n = i;
@@ -54,13 +54,13 @@
         </MudItem>
         <MudItem xs="12">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudSelect T="int?" @bind-Value="house" Label="Stuga" Clearable="true" Placeholder="Alla stugor" Style="max-width:160px">
+                <MudSelect T="int?" @bind-Value="house" Label="Stuga" Clearable="true" Placeholder="Alla stugor" Style="width:170px">
                     @foreach (var h in houses)
                     {
                         <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
                     }
                 </MudSelect>
-                <MudNumericField T="int?" @bind-Value="week" Label="Vecka" Min="1" Max="53" Clearable="true" Style="max-width:110px" Immediate="true" DebounceInterval="300" />
+                <MudNumericField T="int?" @bind-Value="week" Label="Vecka" Min="1" Max="53" Clearable="true" Style="width:140px" Immediate="true" DebounceInterval="300" />
                 <MudSpacer />
                 <AuthorizeView Policy="@Policies.Reports">
                     <MudTooltip Text="Laddar ner de veckor som listan visar nu som en Excel-tabell, med kontaktuppgifter till huvudägaren">
