@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using MudBlazor.Services;
 
@@ -33,8 +34,13 @@ builder.Services.AddSingleton<IFieldProtector>(_ => new AesGcmFieldProtector(fie
 builder.Services.AddScoped<MemberMatcher>();
 builder.Services.AddScoped<InvoiceService>();
 
+// On shared IIS hosting there is no user profile to keep these keys in, so without a key folder every
+// app-pool restart would log everyone out. A relative path is taken from the app's own folder.
 if (config["DataProtection:KeyPath"] is { Length: > 0 } keyPath)
-    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keyPath)).SetApplicationName("Fjallsatern");
+{
+    var keyDir = Path.IsPathRooted(keyPath) ? keyPath : Path.Combine(builder.Environment.ContentRootPath, keyPath);
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keyDir)).SetApplicationName("Fjallsatern");
+}
 
 // ---- Authentication ----
 builder.Services.AddCascadingAuthenticationState();
@@ -121,6 +127,22 @@ else
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+
+// The host's Let's Encrypt renewal drops challenge files in <site folder>/.well-known and fetches them
+// over plain HTTP. IIS hands every request to this app, so serve that folder here, before the HTTPS redirect.
+var wellKnown = Path.Combine(app.Environment.ContentRootPath, ".well-known");
+try { Directory.CreateDirectory(wellKnown); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+if (Directory.Exists(wellKnown))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(wellKnown),
+        RequestPath = "/.well-known",
+        ServeUnknownFileTypes = true,
+        DefaultContentType = "text/plain",
+    });
+}
+
 app.UseHttpsRedirection();
 
 app.Use(async (ctx, next) =>

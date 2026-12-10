@@ -59,6 +59,11 @@ dotnet run -- create-admin you@example.com
 dotnet run
 ```
 
+## Deploying
+
+The app runs on simply.com web hosting at https://hcs.wijosolutions.se. See [docs/deploy-simply.md](docs/deploy-simply.md)
+for the subdomain, HTTPS, MySQL, secrets, the GitHub Actions deploy and BankID setup.
+
 ## Importing from Access
 
 1. Export the tables to CSV: on Windows run `tools/Fjallsatern.Import/Export-Access.ps1 -Database Fjdb2001b.accdb -OutFolder csv`
