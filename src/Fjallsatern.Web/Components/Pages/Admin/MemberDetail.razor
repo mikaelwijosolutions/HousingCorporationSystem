@@ -192,7 +192,7 @@ else
                                 <td>@o.Share?.House</td>
                                 <td>@(o.Share is null ? "" : string.Join(", ", o.Share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w)))</td>
                                 <td>@((int)o.Category)</td>
-                                <td>@o.PurchasedOn?.ToString("yyyy-MM-dd")</td>
+                                <td style="white-space:nowrap">@o.PurchasedOn?.ToString("yyyy-MM-dd")</td>
                                 <td>
                                     @if (selling && !sellSamePrice && o.ShareId is int priceId && sellSelected.Contains(priceId))
                                     {
@@ -240,7 +240,7 @@ else
                             <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => sellSelected.Clear()">Avmarkera</MudButton>
                         </MudStack>
                         <MudText Typo="Typo.body2">
-                            Kryssa i andelarna i listan ovan. Andelar där medlemmen är huvudägare och som inte redan är utlagda kan väljas.
+                            Kryssa i andelarna i listan ovan. Andelar där medlemmen är huvudägare (11) eller föreningens egna veckor (22) kan väljas, om de inte redan är utlagda. Städveckor (10) säljs inte.
                             De läggs ut på marknadsplatsen i medlemmens namn, och loggen visar att du gjorde det.
                         </MudText>
                         <MudSwitch @bind-Value="sellSamePrice" Color="Color.Primary" Label="Samma pris för alla valda andelar" Class="mt-2" />
@@ -357,7 +357,7 @@ else
 
     /// <summary>Shares this member may put up for sale: huvudägare, and not already listed.</summary>
     private HashSet<int> SellableShareIds => member is null ? [] : member.Ownerships
-        .Where(o => o.Category == OwnerCategory.Invoiced && o.ShareId is int id && !liveListings.ContainsKey(id))
+        .Where(o => ShareMarket.SellerCategories.Contains(o.Category) && o.ShareId is int id && !liveListings.ContainsKey(id))
         .Select(o => o.ShareId!.Value).ToHashSet();
 
     private void StartSelling()
