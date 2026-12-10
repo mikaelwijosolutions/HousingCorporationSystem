@@ -6,6 +6,8 @@
 @inject ILogger<MemberDetail> Logger
 @inject AuthenticationStateProvider Auth
 @inject StaffUsers Staff
+@inject SpirisMembers SpirisLinks
+@inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject ShareMarket Market
@@ -84,6 +86,37 @@ else
                             <tr><td>Mobil</td><td>@member.MobilePhone</td></tr>
                             <tr><td>Konto</td><td>@(isAdmin ? bankAccount : member.BankAccountEncrypted is null ? "" : "••••")</td></tr>
                             <tr><td>Styrelsen</td><td>@(member.IsBoardMember ? "Ja" : "Nej")</td></tr>
+                            <tr>
+                                <td>Externt kund-ID (Spiris)</td>
+                                <td>
+                                    @if (member.SpirisCustomerId is null)
+                                    {
+                                        <span class="mud-text-secondary">Inte kopplad</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Kundnr @(member.SpirisCustomerNumber ?? "–")</span><br />
+                                        <span style="font-family:monospace;font-size:0.8rem;word-break:break-all">@member.SpirisCustomerId</span>
+                                    }
+                                    @if (isAdmin && !spirisEditing)
+                                    {
+                                        <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till kund i Spiris"
+                                                       OnClick="() => { spirisEditing = true; spirisNumber = member.SpirisCustomerNumber; }" />
+                                        @if (member.SpirisCustomerId is not null)
+                                        {
+                                            <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Size="Size.Small" Title="Ta bort kopplingen" OnClick="UnlinkSpiris" Disabled="busy" />
+                                        }
+                                    }
+                                    @if (spirisEditing)
+                                    {
+                                        <MudStack Row="true" AlignItems="AlignItems.Center">
+                                            <MudTextField @bind-Value="spirisNumber" Placeholder="Kundnummer i Spiris" Margin="Margin.Dense" Style="max-width:200px" />
+                                            <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Primary" OnClick="LinkSpiris" Disabled="busy" />
+                                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => spirisEditing = false" Disabled="busy" />
+                                        </MudStack>
+                                    }
+                                </td>
+                            </tr>
                         </tbody>
                     </MudSimpleTable>
                 }
@@ -349,6 +382,40 @@ else
     private MemberEdit? edit;
 
     private StaffUsers.StaffUser? account;
+    private bool spirisEditing;
+    private string? spirisNumber;
+
+    private async Task LinkSpiris()
+    {
+        if (member is null) return;
+        busy = true;
+        try
+        {
+            var error = await SpirisLinks.LinkAsync(member.Id, spirisNumber ?? "");
+            if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+            Snackbar.Add("Medlemmen är kopplad till kunden i Spiris.", Severity.Success);
+            spirisEditing = false;
+            await LoadAsync();
+        }
+        catch (Fjallsatern.Core.Integrations.IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task UnlinkSpiris()
+    {
+        if (member is null) return;
+        var ok = await Dialogs.ShowMessageBoxAsync("Ta bort kopplingen", "Ta bort kopplingen till kunden i Spiris? Kunden i Spiris påverkas inte.",
+                                                   yesText: "Ta bort", cancelText: "Avbryt");
+        if (ok != true) return;
+        busy = true;
+        try
+        {
+            await SpirisLinks.UnlinkAsync(member.Id);
+            Snackbar.Add("Kopplingen till Spiris är borttagen.", Severity.Info);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
     private bool inviting;
     private string? inviteEmail;
     private HashSet<string> inviteRoles = [];

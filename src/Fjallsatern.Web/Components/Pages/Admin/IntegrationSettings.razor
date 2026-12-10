@@ -3,6 +3,7 @@
 @using Fjallsatern.Core.Integrations
 @inject OAuth2Service OAuth
 @inject SpirisClient Spiris
+@inject SpirisMembers SpirisLinks
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider Auth
@@ -97,6 +98,43 @@ else
         </MudStack>
         <MudText Typo="Typo.caption" Class="mt-2">Spara inställningarna innan du ansluter. Byter du klient-id eller hemlighet måste du ansluta igen.</MudText>
     </MudPaper>
+
+    @if (conn.IsConnected)
+    {
+        <MudPaper Class="pa-4 mb-4">
+            <MudText Typo="Typo.h6">Koppla medlemmar till kunder i Spiris</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Hämtar kundregistret från Spiris och sparar kundens unika ID på medlemmen. En medlem kopplas först på
+                kundnummer = ägar-id, annars på personnummer = kundens person-/organisationsnummer. Bara entydiga träffar kopplas,
+                och befintliga kopplingar ändras inte. Övriga kopplar du för hand på medlemssidan.
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LinkMembers" Disabled="busy"
+                       StartIcon="@Icons.Material.Filled.Link">Hämta kund-ID från Spiris</MudButton>
+            @if (linkResult is { } r)
+            {
+                <MudSimpleTable Dense="true" Bordered="false" Class="mt-3">
+                    <tbody>
+                        <tr><td>Kunder i Spiris</td><td>@r.Customers</td></tr>
+                        <tr><td>Nya kopplingar på kundnummer</td><td>@r.ByCustomerNumber</td></tr>
+                        <tr><td>Nya kopplingar på personnummer</td><td>@r.ByPersonalNumber</td></tr>
+                        <tr><td>Redan kopplade</td><td>@r.AlreadyLinked@(r.NumbersUpdated > 0 ? $" ({r.NumbersUpdated} fick nytt kundnummer)" : "")</td></tr>
+                        <tr><td>Utan träff</td><td>@r.Unmatched.Count</td></tr>
+                        <tr><td>Flera möjliga kunder</td><td>@r.Ambiguous.Count</td></tr>
+                        @if (r.LinkMissing.Count > 0) { <tr><td>Kopplade till en kund som inte finns kvar</td><td>@r.LinkMissing.Count</td></tr> }
+                    </tbody>
+                </MudSimpleTable>
+                @foreach (var (title, names) in new[] { ("Flera möjliga kunder", r.Ambiguous), ("Kunden finns inte kvar i Spiris", r.LinkMissing), ("Utan träff", r.Unmatched) })
+                {
+                    if (names.Count == 0) continue;
+                    <MudExpansionPanels Elevation="0" Class="mt-2">
+                        <MudExpansionPanel Text="@($"{title} ({names.Count})")">
+                            <MudText Typo="Typo.body2">@string.Join(", ", names)</MudText>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
+            }
+        </MudPaper>
+    }
 }
 
 @code {
@@ -108,6 +146,20 @@ else
     private string? newSecret;
     private string redirectUri = "";
     private bool busy;
+    private SpirisLinkResult? linkResult;
+
+    private async Task LinkMembers()
+    {
+        busy = true;
+        try
+        {
+            linkResult = await SpirisLinks.LinkAllAsync();
+            var added = linkResult.ByCustomerNumber + linkResult.ByPersonalNumber;
+            Snackbar.Add(added == 0 ? "Inga nya kopplingar." : $"{added} medlemmar kopplades till kunder i Spiris.", Severity.Success);
+        }
+        catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
 
     protected override async Task OnInitializedAsync()
     {

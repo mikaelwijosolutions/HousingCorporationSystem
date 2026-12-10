@@ -30,6 +30,12 @@ public class Member
     public string? BankAccountEncrypted { get; set; }
 
     public bool IsBoardMember { get; set; }
+
+    /// <summary>The customer's unique id (a GUID) in Spiris, once the member is linked to a customer there.</summary>
+    public string? SpirisCustomerId { get; set; }
+
+    /// <summary>The customer number in Spiris, kept for display; <see cref="SpirisCustomerId"/> is the link.</summary>
+    public string? SpirisCustomerNumber { get; set; }
     public MemberStatus Status { get; set; }
 
     public List<Ownership> Ownerships { get; set; } = [];
