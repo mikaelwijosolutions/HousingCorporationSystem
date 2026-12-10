@@ -195,4 +195,38 @@ public class ShareMarketTests
         Assert.True(f.Matches("A", "a", null, false, false, null, board: true));
         Assert.False(f.Matches("A", "a", null, false, false, null, board: false));
     }
+
+    [Fact]
+    public async Task The_association_sells_its_own_weeks_but_not_cleaning_weeks()
+    {
+        using var t = new TestDb();
+        int brffs;
+        using (var db = t.Factory.Create(DataScope.Staff))
+        {
+            var assoc = new Member { MemberCode = "brffs", FirstName = "BRF", LastName = "Fjällsätern" };
+            db.Members.Add(assoc);
+            var own = await db.Ownerships.SingleAsync(o => o.ShareId == 102);
+            own.Member = assoc; own.Category = OwnerCategory.Arrival;        // 22: the association's own week
+            var anna = await db.Ownerships.SingleAsync(o => o.ShareId == 101);
+            anna.Member = assoc; anna.Category = OwnerCategory.Excluded;     // 10: städvecka
+            await db.SaveChangesAsync();
+            brffs = assoc.Id;
+        }
+        var market = new ShareMarket(t.Factory, Protector);
+        Assert.Equal(new[] { 102 }, (await market.OwnSharesAsync(brffs)).Select(s => s.ShareId));
+        Assert.False((await market.CreateListingAsync(brffs, 101, ListingKind.Sale, null, null)).Succeeded);
+        Ok(await market.CreateListingAsync(brffs, 102, ListingKind.Sale, "90 000", null));
+
+        var listingId = (await market.ListingsAsync(t.AnnaId)).Single().Id;
+        Ok(await market.RegisterInterestAsync(t.AnnaId, listingId, null, null, null));
+        var interestId = (await market.MineAsync(brffs)).Mine.Single().Interests.Single().Id;
+        Ok(await market.AcceptInterestAsync(brffs, interestId));
+        Ok(await market.ConfirmAsync(brffs, interestId));
+        Ok(await market.ConfirmAsync(t.AnnaId, interestId));
+
+        using var check = t.Factory.Create(DataScope.Staff);
+        var row = await check.Ownerships.SingleAsync(o => o.ShareId == 102);
+        Assert.Equal((t.AnnaId, OwnerCategory.Invoiced), (row.MemberId, row.Category));
+        Assert.Equal(brffs, (await check.Ownerships.SingleAsync(o => o.ShareId == 101)).MemberId);
+    }
 }
