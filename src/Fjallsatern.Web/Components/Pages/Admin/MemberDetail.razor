@@ -26,7 +26,7 @@ else
     </MudStack>
 
     <MudGrid>
-        <MudItem xs="12" md="6">
+        <MudItem xs="12" md="5" lg="4">
             <MudPaper Class="pa-4">
                 <MudStack Row="true" AlignItems="AlignItems.Center">
                     <MudText Typo="Typo.h6">Uppgifter</MudText>
@@ -153,10 +153,11 @@ else
                 </MudPaper>
             }
         </MudItem>
-        <MudItem xs="12" md="6">
+        <MudItem xs="12" md="7" lg="8">
             <MudPaper Class="pa-4">
                 <MudStack Row="true" AlignItems="AlignItems.Center">
                     <MudText Typo="Typo.h6">Ägande</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@member.Ownerships.Count andelar</MudText>
                     <MudSpacer />
                     @if (canWrite && SellableShareIds.Count > 0 && !selling)
                     {
@@ -164,10 +165,31 @@ else
                                    OnClick="StartSelling">Sälj andelar</MudButton>
                     }
                 </MudStack>
-                <MudSimpleTable Dense="true">
-                    <thead><tr><th>Sök</th><th>Hus</th><th>Veckor</th><th>Kategori</th><th>Köpt</th><th>Pris</th><th></th></tr></thead>
+                @if (member.Ownerships.Count > OwnPageSize)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+                        <MudSelect T="int?" Value="ownHouse" ValueChanged="v => { ownHouse = v; ownPage = 1; }" Label="Stuga" Clearable="true"
+                                   Placeholder="Alla stugor" Dense="true" Style="max-width:150px">
+                            @foreach (var h in OwnHouses)
+                            {
+                                <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudSelect T="int?" Value="ownWeek" ValueChanged="v => { ownWeek = v; ownPage = 1; }" Label="Vecka" Clearable="true"
+                                   Placeholder="Alla veckor" Dense="true" Style="max-width:150px">
+                            @foreach (var w in OwnWeeks)
+                            {
+                                <MudSelectItem T="int?" Value="w">Vecka @w</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Visar @OwnFiltered.Count av @member.Ownerships.Count</MudText>
+                    </MudStack>
+                }
+                <div style="overflow-x:auto">
+                <MudSimpleTable Dense="true" Style="min-width:640px">
+                    <thead><tr><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Code))">Sök<span>@SortMark(OwnSort.Code)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.House))">Hus<span>@SortMark(OwnSort.House)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Weeks))">Veckor<span>@SortMark(OwnSort.Weeks)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Category))">Kategori<span>@SortMark(OwnSort.Category)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Purchased))">Köpt<span>@SortMark(OwnSort.Purchased)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Price))">Pris<span>@SortMark(OwnSort.Price)</span></th><th></th></tr></thead>
                     <tbody>
-                        @foreach (var o in member.Ownerships)
+                        @foreach (var o in OwnPaged)
                         {
                             <tr>
                                 <td style="white-space:nowrap">
@@ -229,6 +251,13 @@ else
                         }
                     </tbody>
                 </MudSimpleTable>
+                </div>
+                @if (OwnPageCount > 1)
+                {
+                    <MudStack Row="true" Justify="Justify.Center" Class="mt-2">
+                        <MudPagination Count="OwnPageCount" Selected="ownPage" SelectedChanged="p => ownPage = p" Size="Size.Small" />
+                    </MudStack>
+                }
 
                 @if (selling)
                 {
@@ -236,7 +265,7 @@ else
                         <MudStack Row="true" AlignItems="AlignItems.Center">
                             <MudText Typo="Typo.subtitle1">Sälj andelar åt @member.FullName</MudText>
                             <MudSpacer />
-                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="SelectAllSell">Markera alla</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="SelectAllSell">@(OwnFiltered.Count < member.Ownerships.Count ? "Markera alla som visas" : "Markera alla")</MudButton>
                             <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => sellSelected.Clear()">Avmarkera</MudButton>
                         </MudStack>
                         <MudText Typo="Typo.body2">
@@ -372,7 +401,63 @@ else
         sellDescription = null;
     }
 
-    private void SelectAllSell() => sellSelected.UnionWith(SellableShareIds);
+    private void SelectAllSell() =>
+        sellSelected.UnionWith(OwnFiltered.Where(o => o.ShareId is int id && SellableShareIds.Contains(id)).Select(o => o.ShareId!.Value));
+
+    // Ägande: filter on cabin and week, and pages, for members with many shares (the association has hundreds).
+    private const int OwnPageSize = 25;
+    private int? ownHouse;
+    private int? ownWeek;
+    private int ownPage = 1;
+
+    private List<int> OwnHouses => member?.Ownerships.Where(o => o.Share != null).Select(o => o.Share!.House).Distinct().Order().ToList() ?? [];
+    private List<int> OwnWeeks => member?.Ownerships.Where(o => o.Share != null).SelectMany(o => o.Share!.Weeks.Select(w => w.WeekNumber))
+        .Distinct().Order().ToList() ?? [];
+
+    private enum OwnSort { Code, House, Weeks, Category, Purchased, Price }
+    private OwnSort ownSort = OwnSort.House;
+    private bool ownSortDesc;
+
+    private void SortOwn(OwnSort column)
+    {
+        if (ownSort == column) ownSortDesc = !ownSortDesc;
+        else { ownSort = column; ownSortDesc = false; }
+        ownPage = 1;
+    }
+
+    private string SortMark(OwnSort column) => ownSort != column ? "" : ownSortDesc ? " ▼" : " ▲";
+
+    private static int FirstWeek(Ownership o) => o.Share?.Weeks.Select(x => x.WeekNumber).DefaultIfEmpty(99).Min() ?? 99;
+
+    private List<Ownership> OwnFiltered
+    {
+        get
+        {
+            var rows = (member?.Ownerships ?? [])
+                .Where(o => ownHouse is not int h || o.Share?.House == h)
+                .Where(o => ownWeek is not int w || o.Share?.Weeks.Any(x => x.WeekNumber == w) == true);
+            IOrderedEnumerable<Ownership> sorted = ownSort switch
+            {
+                OwnSort.Code => Order(rows, o => o.SearchCode),
+                OwnSort.Weeks => Order(rows, FirstWeek),
+                OwnSort.Category => Order(rows, o => (int)o.Category),
+                // Rows without a date or price go last whatever the direction.
+                OwnSort.Purchased => Then(rows.OrderBy(o => o.PurchasedOn is null), o => o.PurchasedOn),
+                OwnSort.Price => Then(Then(rows.OrderBy(o => o.Price is null && string.IsNullOrWhiteSpace(o.PriceText)), o => o.Price), o => o.PriceText),
+                _ => Order(rows, o => o.Share?.House ?? int.MaxValue),
+            };
+            return sorted.ThenBy(o => o.Share?.House ?? int.MaxValue).ThenBy(FirstWeek).ThenBy(o => o.SearchCode).ToList();
+        }
+    }
+
+    private IOrderedEnumerable<Ownership> Order<TKey>(IEnumerable<Ownership> rows, Func<Ownership, TKey> key) =>
+        ownSortDesc ? rows.OrderByDescending(key) : rows.OrderBy(key);
+
+    private IOrderedEnumerable<Ownership> Then<TKey>(IOrderedEnumerable<Ownership> rows, Func<Ownership, TKey> key) =>
+        ownSortDesc ? rows.ThenByDescending(key) : rows.ThenBy(key);
+
+    private int OwnPageCount => Math.Max(1, (OwnFiltered.Count + OwnPageSize - 1) / OwnPageSize);
+    private IEnumerable<Ownership> OwnPaged => OwnFiltered.Skip((Math.Min(ownPage, OwnPageCount) - 1) * OwnPageSize).Take(OwnPageSize);
 
     private void ToggleSell(int shareId, bool on)
     {
