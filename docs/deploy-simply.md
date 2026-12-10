@@ -1,6 +1,7 @@
 # Deploying to simply.com (hcs.wijosolutions.se)
 
-This guide puts the app on a simply.com **ASP (Windows) web hosting** plan at `https://hcs.wijosolutions.se`.
+This guide puts the app on a simply.com **ASP (Windows) web hosting** plan at `https://hcs.wijosolutions.se`,
+with a staging copy at `https://hcs.staging.wijosolutions.se`.
 
 ## What simply.com supports, and how this app fits
 
@@ -117,25 +118,50 @@ so this file can't be downloaded from the web.
 
 ## 6. Deploy the app
 
-### Option A: GitHub Actions (recommended)
+### Option A: GitHub Actions (recommended, and how Claude deploys)
 
-1. GitHub > repository **Settings > Environments > New environment**: `production`.
-   Optionally add yourself as required reviewer.
-2. In that environment add these secrets (values from the simply.com control panel, Web Deploy / login details):
+Same setup as the Skumpa project, with two environments:
 
-   | Secret | Example |
-   | --- | --- |
-   | `SIMPLY_SERVER` | `https://nt8.unoeuro.com:8172` (your server, with port 8172) |
-   | `SIMPLY_SITE` | `hcs.wijosolutions.se` |
-   | `SIMPLY_USERNAME` | your FTP/Web Deploy user |
-   | `SIMPLY_PASSWORD` | its password |
+| Environment | Site | Database | Settings file on the server |
+| --- | --- | --- | --- |
+| `staging` | https://hcs.staging.wijosolutions.se | `wijosolutions_se_db_hcs_staging` | `appsettings.Staging.json` |
+| `production` | https://hcs.wijosolutions.se | `wijosolutions_se_db_hcs` | `appsettings.Production.json` |
 
-3. **Actions > Deploy to simply.com > Run workflow** on `main`. It runs the tests, publishes a self-contained
-   win-x86 build, stops the app pool, copies the files, and starts the pool again. Files that exist only on the
-   server (`appsettings.Production.json`, `App_Data`) are left alone.
+1. GitHub > repository **Settings > Environments**: create `staging` and `production`.
+   If you want to approve every production deploy, add yourself under **Required reviewers** on `production`.
+2. **Settings > Secrets and variables > Actions** (repository level is fine; names match Skumpa):
 
-If the deploy can't find the site, try `SIMPLY_SITE` = `wijosolutions.se` and ask simply.com support what Web Deploy
-site name the subdomain has.
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Secret | `WEBDEPLOY_PASSWORD` | the Web Deploy / FTP password (one user for both sites) |
+   | Variable | `APP_SITE_PRODUCTION` | `hcs.wijosolutions.se` |
+   | Variable | `APP_SITE_STAGING` | `hcs.staging.wijosolutions.se` |
+   | Secret | `DB_CONNECTION_PRODUCTION` | connection string to `wijosolutions_se_db_hcs`. When set, migrations run before each deploy |
+   | Secret | `DB_CONNECTION_STAGING` | connection string to `wijosolutions_se_db_hcs_staging` |
+
+   As in Skumpa, the Web Deploy server (`nt38.unoeuro.com`) and user (`wijosolutions.se`) are written in the
+   workflow itself (`MSDEPLOY_SERVER`, `MSDEPLOY_USER` at the top of `.github/workflows/deploy.yml`);
+   change them there if the control panel differs.
+
+3. Deploy in either of these ways:
+   * **Actions > Deploy to simply.com > Run workflow**: choose `staging` or `production`, and `all`, `migrations` or `app`.
+   * Push the commit to the branch `deploy/staging` or `deploy/production` (always migrations + app). This is how
+     Claude deploys, because it can push branches but can't press "Run workflow":
+     `git push origin main:deploy/staging`, check the test site, then `git push origin main:deploy/production`.
+
+The workflow runs the tests, runs migrations (if the environment's `DB_CONNECTION_*` secret is set), publishes a
+self-contained win-x86 build with `ASPNETCORE_ENVIRONMENT` set to `Staging` or `Production` in `web.config`, and sends
+it with Web Deploy. App-offline is on during the copy. Files that exist only on the server (the settings file,
+`App_Data`) are never replaced or deleted. Pushes to `main` do **not** deploy.
+
+**Staging setup** follows steps 1 to 5 for `hcs.staging.wijosolutions.se`, with these differences:
+* Its settings file is named `appsettings.Staging.json` (same content as the example), uploaded to the staging folder.
+* Use **its own** encryption and lookup keys, so a leak of staging can't decrypt production data.
+* Fill it with test data, or an import of the Access file if you accept real personal data on staging.
+* Idura: add `https://hcs.staging.wijosolutions.se/signin-bankid` as a second callback URL, or use a separate test application.
+
+If the deploy can't find a site, ask simply.com support what Web Deploy site name the subdomain has and put that in
+`APP_SITE_PRODUCTION` / `APP_SITE_STAGING`.
 
 ### Option B: Visual Studio
 
@@ -174,6 +200,6 @@ and stores it in `Simply.pubxml.user`, which git ignores.
 
 ## Updating later
 
-* Code: run the **Deploy to simply.com** workflow again.
-* New database migrations: run step 4's `migrate` command from your PC **before** deploying the new code.
-* Settings: edit `appsettings.Production.json` by FTP and restart the app pool.
+* Code: run the **Deploy to simply.com** workflow, or push to `deploy/staging` and then `deploy/production`.
+* New database migrations: run automatically when `DB_CONNECTION_PRODUCTION` is set; otherwise run step 4's `migrate` command from your PC **before** deploying.
+* Settings: edit `appsettings.Production.json` (or `appsettings.Staging.json`) by FTP and restart the app pool.

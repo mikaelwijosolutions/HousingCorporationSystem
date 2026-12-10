@@ -1,30 +1,69 @@
-# Publishes the web app as a self-contained 32-bit Windows build and sends it to simply.com with Web Deploy.
-# Runs only when started by hand (Actions > Deploy to simply.com > Run workflow).
-# Needs these secrets in the "production" environment (Settings > Environments > production):
-#   SIMPLY_SERVER    e.g. https://nt8.unoeuro.com:8172   (Web Deploy server from the control panel, with port)
-#   SIMPLY_SITE      hcs.wijosolutions.se
-#   SIMPLY_USERNAME  FTP / Web Deploy user from the control panel
-#   SIMPLY_PASSWORD  its password
-# Production settings (database, keys, Idura) are NOT deployed from here: they live in
-# appsettings.Production.json on the server. See docs/deploy-simply.md.
+# Deploy to simply.com: database migrations, then the web app, to staging or production.
+#
+#   staging    = https://hcs.staging.wijosolutions.se  (ASPNETCORE_ENVIRONMENT Staging,    db wijosolutions_se_db_hcs_staging)
+#   production = https://hcs.wijosolutions.se       (ASPNETCORE_ENVIRONMENT Production, db wijosolutions_se_db_hcs)
+#
+# Start it either way:
+#   - GitHub -> Actions -> Deploy to simply.com -> Run workflow (choose environment and target), or
+#   - push the commit to deploy to branch deploy/staging or deploy/production
+#     (always runs migrations + app). Claude uses these branches, since it can push
+#     branches but cannot press "Run workflow".
+#
+# Protect production under Settings -> Environments -> production -> Required reviewers if every
+# production deploy should wait for your approval in GitHub.
+#
+# The app is published self-contained for win-x86 (simply.com has no .NET 10 runtime and runs
+# 32-bit app pools). Files that exist only on the server are never replaced or deleted:
+# appsettings.Production.json / appsettings.Staging.json (all settings) and App_Data (login keys).
+#
+# Secrets / variables (Settings -> Secrets and variables -> Actions), named as in Skumpa:
+#   secret   WEBDEPLOY_PASSWORD        Web Deploy / FTP password for user wijosolutions.se (required)
+#   variable APP_SITE_PRODUCTION       hcs.wijosolutions.se       (required to publish the app)
+#   variable APP_SITE_STAGING          hcs.staging.wijosolutions.se  (required to publish the app)
+#   secret   DB_CONNECTION_PRODUCTION  MySQL connection string; when set, migrations run first
+#   secret   DB_CONNECTION_STAGING     same for staging
 name: Deploy to simply.com
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: "Where to deploy"
+        type: choice
+        options: [staging, production]
+        default: staging
+      target:
+        description: "What to deploy"
+        type: choice
+        options: [all, migrations, app]
+        default: all
+  push:
+    branches:
+      - "deploy/staging"
+      - "deploy/production"
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
+env:
+  # simply.com Web Deploy server and user, as in Skumpa. Change here if the control panel says otherwise.
+  MSDEPLOY_SERVER: nt38.unoeuro.com
+  MSDEPLOY_USER: wijosolutions.se
+  DOTNET_NOLOGO: "true"
+
 jobs:
   deploy:
+    name: deploy (${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }})
     runs-on: windows-latest
-    environment:
-      name: production
-      url: https://hcs.wijosolutions.se
+    timeout-minutes: 30
+    environment: ${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
+    env:
+      TARGET_ENV: ${{ github.ref_name == 'deploy/production' && 'production' || inputs.environment || 'staging' }}
+      TARGET: ${{ inputs.target || 'all' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,33 +71,81 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Test
-        run: dotnet test --configuration Release
-
-      - name: Publish (self-contained, win-x86)
-        run: >
-          dotnet publish src/Fjallsatern.Web/Fjallsatern.Web.csproj
-          --configuration Release
-          --runtime win-x86
-          --self-contained true
-          --output publish
-
-      - name: Make sure Web Deploy is installed
+      - name: Settings
+        id: cfg
         shell: pwsh
+        env:
+          PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
+          APP_SITE_PRODUCTION: ${{ vars.APP_SITE_PRODUCTION }}
+          APP_SITE_STAGING: ${{ vars.APP_SITE_STAGING }}
         run: |
-          if (-not (Test-Path "C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe")) {
-            choco install webdeploy -y --no-progress
+          $prod = $env:TARGET_ENV -eq "production"
+          $site = if ($prod) { $env:APP_SITE_PRODUCTION } else { $env:APP_SITE_STAGING }
+          "aspnet_env=$(if ($prod) { 'Production' } else { 'Staging' })" >> $env:GITHUB_OUTPUT
+          "app_site=$site" >> $env:GITHUB_OUTPUT
+          Write-Host "Deploying '$env:TARGET' to $env:TARGET_ENV ($site) from $env:GITHUB_SHA"
+          if ($env:TARGET -in @("all","app")) {
+            $missing = @()
+            if (-not $site)   { $missing += "variable APP_SITE_$($env:TARGET_ENV.ToUpper())" }
+            if (-not $env:PW) { $missing += "secret WEBDEPLOY_PASSWORD" }
+            if ($missing) { Write-Host "::error title=Settings::Not set: $($missing -join ', ')"; exit 1 }
           }
 
-      # Stops the app pool, syncs the files (never deleting extra files on the server, so
-      # appsettings.Production.json and App_Data/keys stay), then starts the pool again.
-      - name: Deploy with Web Deploy
-        uses: rasmusbuchholdt/simply-web-deploy@cf9160163099a3b6b8ddf3978ed26b348221bbb8 # 2.2.0
-        with:
-          website-name: ${{ secrets.SIMPLY_SITE }}
-          server-computer-name: ${{ secrets.SIMPLY_SERVER }}
-          server-username: ${{ secrets.SIMPLY_USERNAME }}
-          server-password: ${{ secrets.SIMPLY_PASSWORD }}
-          source-path: '\publish\'
-          skip-directory-paths: 'App_Data'
-          skip-files: 'appsettings.Production.json'
+      - name: Test
+        shell: pwsh
+        run: |
+          . ./.github/scripts/run.ps1
+          Invoke-Step "Test" { dotnet test --configuration Release }
+
+      - name: Database migrations
+        if: env.TARGET == 'all' || env.TARGET == 'migrations'
+        shell: pwsh
+        env:
+          ConnectionStrings__DefaultConnection: ${{ (github.ref_name == 'deploy/production' || inputs.environment == 'production') && secrets.DB_CONNECTION_PRODUCTION || secrets.DB_CONNECTION_STAGING }}
+        run: |
+          . ./.github/scripts/run.ps1
+          $name = "DB_CONNECTION_$($env:TARGET_ENV.ToUpper())"
+          if (-not $env:ConnectionStrings__DefaultConnection) {
+            if ($env:TARGET -eq 'migrations') { Write-Host "::error title=Migrations::Secret $name is not set."; exit 1 }
+            Write-Host "::warning title=Migrations::Skipped, secret $name is not set. Run 'migrate' from your PC if this release has new migrations."
+            exit 0
+          }
+          Invoke-Step "Migrate" { dotnet run --project src/Fjallsatern.Web --configuration Release --no-launch-profile -- migrate }
+          Write-Host "::notice title=Migrations::Database is up to date ($env:TARGET_ENV)"
+
+      - name: Install Web Deploy
+        if: env.TARGET != 'migrations'
+        shell: pwsh
+        run: |
+          . ./.github/scripts/run.ps1
+          if (-not (Test-Path "C:\Program Files (x86)\IIS\Microsoft Web Deploy V3\msdeploy.exe")) {
+            Invoke-Step "Install Web Deploy" { choco install webdeploy -y --no-progress }
+          }
+
+      # EnvironmentName sets ASPNETCORE_ENVIRONMENT in the generated web.config, so the server
+      # reads appsettings.Staging.json or appsettings.Production.json.
+      - name: Publish app
+        if: env.TARGET == 'all' || env.TARGET == 'app'
+        shell: pwsh
+        env:
+          PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
+          SITE: ${{ steps.cfg.outputs.app_site }}
+        run: |
+          . ./.github/scripts/run.ps1
+          Invoke-Step "Publish app" {
+            dotnet publish src/Fjallsatern.Web/Fjallsatern.Web.csproj -c Release `
+              /p:EnvironmentName=${{ steps.cfg.outputs.aspnet_env }} `
+              /p:RuntimeIdentifier=win-x86 `
+              /p:SelfContained=true `
+              /p:WebPublishMethod=MSDeploy `
+              /p:MSDeployServiceURL=$env:MSDEPLOY_SERVER `
+              /p:MSDeployPublishMethod=WMSVC `
+              /p:DeployIisAppPath=$env:SITE `
+              /p:UserName=$env:MSDEPLOY_USER `
+              /p:Password=$env:PW `
+              /p:AllowUntrustedCertificate=true `
+              /p:EnableMSDeployAppOffline=true `
+              /p:SkipExtraFilesOnServer=true `
+              /p:ExcludeApp_Data=true
+          }
+          Write-Host "::notice title=App::Published to https://$env:SITE ($env:TARGET_ENV)"
