@@ -157,7 +157,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
             await mail.SendInvitationAsync(user.Email!, link, perms, memberName);
             return new(IdentityResult.Success, true, null);
         }
-        catch (Exception ex) when (ex is System.Net.Mail.SmtpException or InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is System.Net.Mail.SmtpException or InvalidOperationException or IOException or HttpRequestException or TaskCanceledException)
         {
             logger.LogError(ex, "Could not send invitation to {User}", user.Email);
             return new(Fail($"Kontot är skapat men e-posten kunde inte skickas ({ex.Message}). Skicka länken själv."), false, link);
