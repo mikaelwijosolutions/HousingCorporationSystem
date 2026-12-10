@@ -19,15 +19,27 @@
     <MudSwitch @bind-Value="onlyAttention" Label="Endast utan huvudägare, pantsatta eller under utredning" Color="Color.Warning" />
 </MudStack>
 
-<MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single">
+<MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
+    @Filtered.Count() andelar · summa andelsprocent @Filtered.Sum(r => r.SharePercent).ToString("0.###") %
+    @if (house is int h) { <span> för stuga @h</span> }
+</MudText>
+
+<MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
+             HorizontalScrollbar="true">
     <Columns>
-        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode">
+        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.Id}")">@context.Item.SearchCode</MudLink></CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.House" Title="Stuga" />
-        <PropertyColumn Property="r => r.WeeksText" Title="Veckor" SortBy="r => r.FirstWeek" />
-        <PropertyColumn Property="r => r.SharePercent" Title="Andel %" Format="0.###" />
-        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainOwner">
+        <PropertyColumn Property="r => r.House" Title="Stuga" HeaderStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.WeeksText" Title="Veckor" SortBy="r => r.FirstWeek" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.SharePercent" Title="Andel %" Format="0.###" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <HeaderTemplate>
+                <MudTooltip Text="Andelsprocent från Access-registret. Används med föreningens värde (Fv) i förmögenhetsberäkningen. Summan för de andelar som visas står ovanför listan.">
+                    <span style="white-space:nowrap">Andel % <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
+                </MudTooltip>
+            </HeaderTemplate>
+        </PropertyColumn>
+        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainOwner" HeaderStyle="@Nowrap" CellStyle="min-width:160px">
             <CellTemplate>
                 @if (context.Item.MainOwnerId is int mid)
                 {
@@ -39,16 +51,15 @@
                 }
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.OwnerCount" Title="Ägare" />
-        <TemplateColumn Title="Marknad" SortBy="r => r.Market">
+        <PropertyColumn Property="r => r.OwnerCount" Title="Ägare" HeaderStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.PurchasedOn" Title="Köpt" Format="yyyy-MM-dd" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.PriceText" Title="Pris" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
+        <TemplateColumn Title="Status" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <CellTemplate>
-                @if (context.Item.Market.Length > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Item.Market</MudChip> }
-            </CellTemplate>
-        </TemplateColumn>
-        <PropertyColumn Property="r => r.PurchasedOn" Title="Köpt" Format="yyyy-MM-dd" />
-        <PropertyColumn Property="r => r.PriceText" Title="Pris" Sortable="false" />
-        <TemplateColumn Title="" Sortable="false">
-            <CellTemplate>
+                @if (context.Item.Market.Length > 0)
+                {
+                    <MudTooltip Text="@context.Item.Market"><MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Item.MarketShort</MudChip></MudTooltip>
+                }
                 @if (context.Item.Pledged) { <MudTooltip Text="Pantsatt"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
                 @if (context.Item.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
                 @if (context.Item.NeedsReview) { <MudTooltip Text="Behöver granskas efter import"><MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" /></MudTooltip> }
@@ -61,7 +72,9 @@
 @code {
     private sealed record Row(int Id, string SearchCode, int House, string WeeksText, int FirstWeek, decimal SharePercent,
                               int? MainOwnerId, string MainOwner, int OwnerCount, DateOnly? PurchasedOn, string? PriceText,
-                              bool Pledged, bool UnderInvestigation, bool NeedsReview, string SearchText, string Market = "");
+                              bool Pledged, bool UnderInvestigation, bool NeedsReview, string SearchText, string Market = "", string MarketShort = "");
+
+    private const string Nowrap = "white-space:nowrap";
 
     private List<Row>? rows;
     private List<int> houses = [];
@@ -97,7 +110,11 @@
             .AsSplitQuery()
             .ToListAsync();
         var market = await ShareMarket.LiveByShareAsync(db);
-        rows = shares.Select(s => ToRow(s) with { Market = market.TryGetValue(s.Id, out var l) ? MarketText(l) : "" }).ToList();
+        rows = shares.Select(s => ToRow(s) with
+        {
+            Market = market.TryGetValue(s.Id, out var l) ? MarketText(l) : "",
+            MarketShort = market.TryGetValue(s.Id, out var l2) ? (l2.Kind == ListingKind.Sale ? "Till salu" : "Byte") : "",
+        }).ToList();
         houses = rows.Select(r => r.House).Distinct().Order().ToList();
     }
 
