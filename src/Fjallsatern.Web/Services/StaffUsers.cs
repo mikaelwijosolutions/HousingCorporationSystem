@@ -193,7 +193,7 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
     {
         var token = await um.GeneratePasswordResetTokenAsync(user);
         var code = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(System.Text.Encoding.UTF8.GetBytes(token));
-        var link = $"{baseUri.TrimEnd('/')}/Account/ResetPassword?code={code}";
+        var link = $"{baseUri.TrimEnd('/')}/Account/ResetPassword?code={code}&email={Uri.EscapeDataString(user.Email ?? "")}";
         if (!mail.IsConfigured) return new(IdentityResult.Success, false, link);
 
         var perms = (await um.GetRolesAsync(user)).Where(r => r != Roles.Member).Select(Roles.Label);

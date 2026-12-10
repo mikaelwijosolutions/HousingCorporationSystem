@@ -8,10 +8,10 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
 
-<PageTitle>Two-factor authentication (2FA)</PageTitle>
+<PageTitle>Tvåstegsverifiering</PageTitle>
 
 <StatusMessage />
-<h3>Two-factor authentication (2FA)</h3>
+<h3>Tvåstegsverifiering</h3>
 @if (canTrack)
 {
     if (is2faEnabled)
@@ -19,22 +19,22 @@
         if (recoveryCodesLeft == 0)
         {
             <div class="alert alert-danger">
-                <strong>You have no recovery codes left.</strong>
-                <p>You must <a href="Account/Manage/GenerateRecoveryCodes">generate a new set of recovery codes</a> before you can log in with a recovery code.</p>
+                <strong>Du har inga återställningskoder kvar.</strong>
+                <p>Du måste <a href="Account/Manage/GenerateRecoveryCodes">skapa nya återställningskoder</a> innan du kan logga in med en återställningskod.</p>
             </div>
         }
         else if (recoveryCodesLeft == 1)
         {
             <div class="alert alert-danger">
-                <strong>You have 1 recovery code left.</strong>
-                <p>You can <a href="Account/Manage/GenerateRecoveryCodes">generate a new set of recovery codes</a>.</p>
+                <strong>Du har 1 återställningskod kvar.</strong>
+                <p>Du kan <a href="Account/Manage/GenerateRecoveryCodes">skapa nya återställningskoder</a>.</p>
             </div>
         }
         else if (recoveryCodesLeft <= 3)
         {
             <div class="alert alert-warning">
-                <strong>You have @recoveryCodesLeft recovery codes left.</strong>
-                <p>You should <a href="Account/Manage/GenerateRecoveryCodes">generate a new set of recovery codes</a>.</p>
+                <strong>Du har @recoveryCodesLeft återställningskoder kvar.</strong>
+                <p>Du bör <a href="Account/Manage/GenerateRecoveryCodes">skapa nya återställningskoder</a>.</p>
             </div>
         }
 
@@ -42,30 +42,30 @@
         {
             <form style="display: inline-block" @formname="forget-browser" @onsubmit="OnSubmitForgetBrowserAsync" method="post">
                 <AntiforgeryToken />
-                <button type="submit" class="btn btn-primary">Forget this browser</button>
+                <button type="submit" class="btn btn-primary">Glöm den här webbläsaren</button>
             </form>
         }
 
-        <a href="Account/Manage/Disable2fa" class="btn btn-primary">Disable 2FA</a>
-        <a href="Account/Manage/GenerateRecoveryCodes" class="btn btn-primary">Reset recovery codes</a>
+        <a href="Account/Manage/Disable2fa" class="btn btn-primary">Stäng av tvåstegsverifiering</a>
+        <a href="Account/Manage/GenerateRecoveryCodes" class="btn btn-primary">Skapa nya återställningskoder</a>
     }
 
-    <h4>Authenticator app</h4>
+    <h4>Autentiseringsapp</h4>
     @if (!hasAuthenticator)
     {
-        <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Add authenticator app</a>
+        <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Lägg till autentiseringsapp</a>
     }
     else
     {
-        <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Set up authenticator app</a>
-        <a href="Account/Manage/ResetAuthenticator" class="btn btn-primary">Reset authenticator app</a>
+        <a href="Account/Manage/EnableAuthenticator" class="btn btn-primary">Ställ in autentiseringsappen</a>
+        <a href="Account/Manage/ResetAuthenticator" class="btn btn-primary">Återställ autentiseringsappen</a>
     }
 }
 else
 {
     <div class="alert alert-danger">
-        <strong>Privacy and cookie policy have not been accepted.</strong>
-        <p>You must accept the policy before you can enable two factor authentication.</p>
+        <strong>Integritets- och cookiepolicyn är inte godkänd.</strong>
+        <p>Du måste godkänna policyn innan du kan slå på tvåstegsverifiering.</p>
     </div>
 }
 
@@ -100,7 +100,7 @@ else
         await SignInManager.ForgetTwoFactorClientAsync();
 
         RedirectManager.RedirectToCurrentPageWithStatus(
-            "The current browser has been forgotten. When you login again from this browser you will be prompted for your 2fa code.",
+            "Webbläsaren är bortglömd. Nästa gång du loggar in här frågar vi efter koden från appen.",
             HttpContext);
     }
 }

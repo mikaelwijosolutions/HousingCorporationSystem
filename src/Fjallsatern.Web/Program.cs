@@ -113,6 +113,7 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddSignInManager()
     .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>()
+    .AddErrorDescriber<Fjallsatern.Web.Components.Account.SwedishIdentityErrorDescriber>()
     .AddDefaultTokenProviders();
 
 builder.Services.AddAuthorizationBuilder().AddAppPolicies();

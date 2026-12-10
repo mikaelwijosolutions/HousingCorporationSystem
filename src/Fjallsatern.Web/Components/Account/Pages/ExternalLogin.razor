@@ -44,7 +44,7 @@
         if (RemoteError is not null)
         {
             Logger.LogWarning("External login error: {Error}", RemoteError);
-            RedirectManager.RedirectToWithStatus("Account/Login", "Error: BankID-inloggningen avbröts eller misslyckades.", HttpContext);
+            RedirectManager.RedirectToWithStatus("Account/Login", "Fel: BankID-inloggningen avbröts eller misslyckades.", HttpContext);
             return;
         }
 
@@ -57,7 +57,7 @@
 
         if (info.LoginProvider != BankIdOptions.Scheme)
         {
-            message = "Error: Okänd inloggningsmetod.";
+            message = "Fel: Okänd inloggningsmetod.";
             return;
         }
 
@@ -78,15 +78,15 @@
         {
             case MatchOutcome.NotFound:
                 Logger.LogInformation("BankID login without matching active member.");
-                message = "Error: Vi hittar ingen aktiv medlem med ditt personnummer. Kontakta föreningen om du är medlem.";
+                message = "Fel: Vi hittar ingen aktiv medlem med ditt personnummer. Kontakta föreningen om du är medlem.";
                 return;
             case MatchOutcome.Ambiguous:
                 Logger.LogWarning("BankID login matched more than one member; refused.");
-                message = "Error: Ditt personnummer finns på flera medlemmar i registret. Kontakta föreningen så rättar vi det.";
+                message = "Fel: Ditt personnummer finns på flera medlemmar i registret. Kontakta föreningen så rättar vi det.";
                 return;
             case MatchOutcome.InvalidPersonalNumber:
                 Logger.LogWarning("BankID login returned no usable personnummer claim.");
-                message = "Error: BankID lämnade inget personnummer.";
+                message = "Fel: BankID lämnade inget personnummer.";
                 return;
         }
 
@@ -105,7 +105,7 @@
             if (!created.Succeeded)
             {
                 Logger.LogError("Could not create member account: {Errors}", string.Join("; ", created.Errors.Select(e => e.Code)));
-                message = "Error: Kontot kunde inte skapas. Försök igen senare.";
+                message = "Fel: Kontot kunde inte skapas. Försök igen senare.";
                 return;
             }
         }
