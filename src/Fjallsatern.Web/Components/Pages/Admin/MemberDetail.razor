@@ -162,7 +162,7 @@ else
                         {
                             <tr>
                                 <td>
-                                    @o.SearchCode
+                                    @if (o.ShareId is int detailShareId) { <MudLink Href="@($"admin/andelar/{detailShareId}")">@o.SearchCode</MudLink> } else { @o.SearchCode }
                                     @if (canWrite && o.ShareId is int sellShareId)
                                     {
                                         <MudTooltip Text="Sälj eller överlåt andelen till en ny ägare">

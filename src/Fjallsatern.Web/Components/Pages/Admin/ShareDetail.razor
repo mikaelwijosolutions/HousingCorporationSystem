@@ -1,0 +1,163 @@
+@page "/admin/andelar/{Id:int}"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Andel</PageTitle>
+
+@if (share is null)
+{
+    <MudText>@(loaded ? "Andelen finns inte." : "Laddar…")</MudText>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudIconButton Href="admin/andelar" Icon="@Icons.Material.Filled.ArrowBack" />
+        <MudText Typo="Typo.h4">Andel @share.SearchCode</MudText>
+        <MudSpacer />
+        @if (canWrite)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.SwapHoriz"
+                       Href="@TransferHref">Sälj eller överlåt</MudButton>
+        }
+    </MudStack>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Uppgifter</MudText>
+                <MudSimpleTable Dense="true" Bordered="false">
+                    <tbody>
+                        <tr><td>Stuga</td><td>@share.House</td></tr>
+                        <tr><td>Veckor</td><td>@string.Join(", ", weeks.Select(w => w.WeekNumber))</td></tr>
+                        <tr><td>Antal veckor</td><td>@share.WeekCount</td></tr>
+                        <tr><td>Värdepoäng</td><td>@weeks.Sum(w => w.Week?.ValuePoints ?? 0).ToString("0.##")</td></tr>
+                        <tr><td>Andel av föreningen</td><td>@share.SharePercent.ToString("0.###") %</td></tr>
+                        @if (fee is not null)
+                        {
+                            <tr><td>Årsavgift @fee.Year</td><td>@InvoiceService.Calculate(share.WeekCount, fee.PricePerWeek).ToString("N0") kr</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+
+            <MudPaper Class="pa-4 mt-4">
+                <MudText Typo="Typo.h6">Ägare</MudText>
+                @if (share.Ownerships.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning">Ingen ägare är registrerad.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Namn</th><th>Kategori</th><th>Köpt</th><th>Säljare</th><th>Pris</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var o in share.Ownerships.OrderBy(o => o.Category == OwnerCategory.Invoiced ? 0 : 1).ThenBy(o => o.Member?.LastName))
+                            {
+                                <tr>
+                                    <td>
+                                        <MudLink Href="@($"admin/medlemmar/{o.MemberId}")">@o.Member?.FullName</MudLink>
+                                        <MudText Typo="Typo.caption" Inline="true" Class="mud-text-secondary"> @o.Member?.MemberCode</MudText>
+                                        @if (o.Member?.Status == MemberStatus.Former) { <MudChip T="string" Size="Size.Small">Tidigare</MudChip> }
+                                    </td>
+                                    <td>@((int)o.Category) @ArrivalText.Category(o.Category)</td>
+                                    <td>@o.PurchasedOn?.ToString("yyyy-MM-dd")</td>
+                                    <td>@o.Seller</td>
+                                    <td>@o.PriceText</td>
+                                    <td>
+                                        @if (o.IsPledged) { <MudTooltip Text="@($"Pantsatt: {o.PledgeHolder}")"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
+                                        @if (o.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
+                                        @if (o.NeedsReview) { <MudTooltip Text="Behöver granskas efter import"><MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" /></MudTooltip> }
+                                        @if (!string.IsNullOrEmpty(o.Note)) { <MudTooltip Text="@o.Note"><MudIcon Icon="@Icons.Material.Filled.Notes" Size="Size.Small" /></MudTooltip> }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Fakturor</MudText>
+                @if (invoices.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">Inga fakturor är skapade för andelen.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>År</th><th>Fakturerad</th><th>Belopp</th><th>Betald</th><th>Påminnelse</th></tr></thead>
+                        <tbody>
+                            @foreach (var i in invoices)
+                            {
+                                <tr>
+                                    <td>@i.Year</td>
+                                    <td>@i.Member?.FullName</td>
+                                    <td>@i.Amount.ToString("N0")</td>
+                                    <td>@(i.PaidOn?.ToString("yyyy-MM-dd") ?? "Nej")</td>
+                                    <td>@(i.ReminderLevel == 0 ? "" : i.ReminderLevel.ToString())</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+
+            <MudPaper Class="pa-4 mt-4">
+                <MudText Typo="Typo.h6">Överlåtelser</MudText>
+                @if (history.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">Inga överlåtelser är registrerade i systemet. Äldre köp syns som Köpt och Säljare under Ägare.</MudText>
+                }
+                else
+                {
+                    <OwnershipTransferTable Rows="history" />
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Share? share;
+    private bool loaded;
+    private bool canWrite;
+    private List<ShareWeek> weeks = [];
+    private FeeYear? fee;
+    private List<Invoice> invoices = [];
+    private List<OwnershipTransfer> history = [];
+
+    private string TransferHref
+    {
+        get
+        {
+            var main = share?.Ownerships.FirstOrDefault(o => o.Category == OwnerCategory.Invoiced)
+                       ?? share?.Ownerships.FirstOrDefault();
+            return main is null ? $"admin/andelar/{Id}/overlat" : $"admin/andelar/{Id}/overlat?fran={main.MemberId}";
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        canWrite = Roles.IsAdministrator(user.IsInRole);
+        await using var db = await Data.OpenAsync();
+        share = await db.Shares.AsNoTracking()
+            .Include(s => s.Weeks).ThenInclude(w => w.Week)
+            .Include(s => s.Ownerships).ThenInclude(o => o.Member)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(s => s.Id == Id);
+        loaded = true;
+        if (share is null) return;
+        weeks = share.Weeks.OrderBy(w => w.WeekNumber).ToList();
+        fee = await db.FeeYears.AsNoTracking().OrderByDescending(f => f.Year).FirstOrDefaultAsync();
+        invoices = await db.Invoices.AsNoTracking().Include(i => i.Member)
+            .Where(i => i.Ownership!.ShareId == Id)
+            .OrderByDescending(i => i.Year).Take(10).ToListAsync();
+        history = await db.OwnershipTransfers.AsNoTracking().Where(t => t.ShareId == Id)
+            .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
+    }
+}
