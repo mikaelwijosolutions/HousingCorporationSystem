@@ -16,17 +16,23 @@ public static class Roles
 {
     /// <summary>Systemadmin: everything, including users, permissions and integrations.</summary>
     public const string SystemAdmin = "SystemAdmin";
-    /// <summary>Administratör: the Administration pages (members, fees, cabins, arrivals), but not users and permissions.</summary>
+    /// <summary>
+    /// Administratör: the Administration pages (members, fees, cabins, arrivals) and users, but may only grant
+    /// permissions up to their own level, never Systemadmin (Mikael, 2026-12-10).
+    /// </summary>
     public const string Administrator = "Administrator";
     /// <summary>Skriva: may change their own data on Mina sidor.</summary>
     public const string Write = "Write";
     /// <summary>Läsa: may only read their own data on Mina sidor.</summary>
     public const string Read = "Read";
-    /// <summary>Rapporter: run reports.</summary>
+    /// <summary>Rapporter: run reports, including the member register export to Excel.</summary>
     public const string Reports = "Reports";
-    /// <summary>Exportera: export data, e.g. customers to Spiris.</summary>
+    /// <summary>Exportera: export data to the accounting system, e.g. customers to Spiris.</summary>
     public const string Export = "Export";
-    /// <summary>Integrera: settings and connections for external systems.</summary>
+    /// <summary>
+    /// Integrera: no longer assignable. Integrations belong to Systemadmin (Mikael, 2026-12-10); the role is kept
+    /// only so existing role rows stay valid, and it grants nothing.
+    /// </summary>
     public const string Integrate = "Integrate";
     /// <summary>A member who logs in with BankID and sees only their own data.</summary>
     public const string Member = "Member";
@@ -34,23 +40,22 @@ public static class Roles
     /// <summary>The staff permissions in display order, with Swedish labels.</summary>
     public static readonly IReadOnlyList<(string Role, string Label, string Description)> Staff =
     [
-        (SystemAdmin, "Systemadmin", "Allt, inklusive användare och behörigheter"),
-        (Administrator, "Administratör", "Administration: medlemmar, årsavgift, stugor och veckans gäster (inte användare och behörigheter)"),
+        (SystemAdmin, "Systemadmin", "Allt, inklusive alla behörigheter och integrationer mot externa system"),
+        (Administrator, "Administratör", "Administration: medlemmar, andelar, årsavgift, stugor och veckans gäster, samt användare (får bara ge behörigheter upp till sin egen nivå)"),
         (Write, "Skriva", "Egna uppgifter och stuga på Mina sidor: får ändra kontaktuppgifter och svara om ankomst"),
         (Read, "Läsa", "Egna uppgifter och stuga på Mina sidor: bara läsa"),
-        (Reports, "Rapporter", "Ta fram rapporter"),
-        (Export, "Exportera", "Exportera data, t.ex. kunder till Spiris"),
-        (Integrate, "Integrera", "Inställningar och anslutningar mot externa system"),
+        (Reports, "Rapporter", "Ta fram rapporter och exportera medlemsregistret till Excel"),
+        (Export, "Exportera", "Exportera data till ekonomisystemet, t.ex. kunder till Spiris"),
     ];
 
     /// <summary>Every role the app uses; created by the migrate command and at startup.</summary>
-    public static readonly IReadOnlyList<string> All = [.. Staff.Select(s => s.Role), Member];
+    public static readonly IReadOnlyList<string> All = [.. Staff.Select(s => s.Role), Integrate, Member];
 
     /// <summary>
     /// Roles that see the Administration menu. Läsa and Skriva are not among them: they only concern the
     /// user's own data and cabin on Mina sidor (Mikael, 2026-12-10).
     /// </summary>
-    public static readonly IReadOnlyList<string> Administration = [SystemAdmin, Administrator, Reports, Export, Integrate];
+    public static readonly IReadOnlyList<string> Administration = [SystemAdmin, Administrator, Reports, Export];
 
     /// <summary>Roles that may see every member's data (reports and exports need it too).</summary>
     public static readonly IReadOnlyList<string> SeeAllMembers = [SystemAdmin, Administrator, Reports, Export];
@@ -64,6 +69,30 @@ public static class Roles
 
     /// <summary>May use the Administration pages: Systemadmin or Administratör.</summary>
     public static bool IsAdministrator(Func<string, bool> isInRole) => isInRole(SystemAdmin) || isInRole(Administrator);
+
+    /// <summary>
+    /// The permissions this user may give or take away. Systemadmin: all. Administratör: up to their own level,
+    /// i.e. Administratör, Skriva and Läsa, plus Rapporter/Exportera only if they have them themselves.
+    /// </summary>
+    public static IReadOnlySet<string> Grantable(Func<string, bool> isInRole)
+    {
+        if (isInRole(SystemAdmin)) return Staff.Select(s => s.Role).ToHashSet();
+        if (!isInRole(Administrator)) return new HashSet<string>();
+        var set = new HashSet<string> { Administrator, Write, Read };
+        foreach (var r in new[] { Reports, Export }) if (isInRole(r)) set.Add(r);
+        return set;
+    }
+
+    /// <summary>
+    /// The roles a user ends up with when someone who may grant <paramref name="grantable"/> asks for
+    /// <paramref name="wanted"/>: roles outside the granter's reach are left exactly as they were.
+    /// </summary>
+    public static HashSet<string> MergeRoles(IEnumerable<string> current, IEnumerable<string> wanted, IReadOnlySet<string> grantable)
+    {
+        var result = current.Where(r => !grantable.Contains(r)).ToHashSet();
+        result.UnionWith(wanted.Where(grantable.Contains));
+        return result;
+    }
 
     public static string Label(string role) => Staff.FirstOrDefault(s => s.Role == role).Label ?? role;
 

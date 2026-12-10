@@ -16,7 +16,7 @@
     <MudSwitch @bind-Value="showFormer" Label="Visa tidigare medlemmar" Color="Color.Primary" />
     <MudSwitch @bind-Value="onlyReview" Label="Endast att granska" Color="Color.Warning" />
     <MudSpacer />
-    <AuthorizeView Policy="@Policies.Export">
+    <AuthorizeView Policy="@Policies.Reports">
         <MudTooltip Text="Laddar ner de medlemmar som listan visar nu som en Excel-tabell med filter på varje kolumn">
             <MudButton Href="@ExportEndpoints.MembersUrl(Filter)" download="" Variant="Variant.Outlined" Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.Download" Style="white-space:nowrap">Exportera till Excel</MudButton>

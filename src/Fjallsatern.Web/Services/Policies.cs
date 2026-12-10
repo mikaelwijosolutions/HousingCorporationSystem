@@ -16,7 +16,10 @@ public static class Policies
     public const string Admin = "Admin";
     /// <summary>Old name for <see cref="Admin"/>, kept so pages written before the change still compile.</summary>
     public const string Read = Admin;
+    /// <summary>Rapporter, which also covers the member register export to Excel.</summary>
     public const string Reports = "Reports";
+    /// <summary>Users and permissions: Systemadmin or Administratör (who may only grant up to their own level).</summary>
+    public const string Users = Admin;
     public const string Export = "Export";
     public const string Integrate = "Integrate";
     public const string Member = "Member";
@@ -27,6 +30,7 @@ public static class Policies
         .AddPolicy(Admin, p => p.RequireRole(Roles.SystemAdmin, Roles.Administrator))
         .AddPolicy(Reports, p => p.RequireRole(Roles.SystemAdmin, Roles.Reports))
         .AddPolicy(Export, p => p.RequireRole(Roles.SystemAdmin, Roles.Export))
-        .AddPolicy(Integrate, p => p.RequireRole(Roles.SystemAdmin, Roles.Integrate))
+        // Integrations belong to Systemadmin only (Mikael, 2026-12-10).
+        .AddPolicy(Integrate, p => p.RequireRole(Roles.SystemAdmin))
         .AddPolicy(Member, p => p.RequireClaim(AppClaimTypes.MemberId));
 }
