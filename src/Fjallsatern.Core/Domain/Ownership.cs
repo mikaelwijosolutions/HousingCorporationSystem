@@ -1,16 +1,19 @@
 namespace Fjallsatern.Core.Domain;
 
-/// <summary>Ägarkategori codes from Access. Meanings are inferred from the queries and need confirming.</summary>
+/// <summary>
+/// Ägarkategori codes from Access. The field's description in Access reads
+/// "10 = städvecka, 11 = huvudägare, 12 = medägare, 22 = BRFFS".
+/// </summary>
 public enum OwnerCategory
 {
     Unknown = 0,
-    /// <summary>10: left out of member lists.</summary>
+    /// <summary>10: städvecka (cleaning week); left out of member lists.</summary>
     Excluded = 10,
-    /// <summary>11: the owner who is invoiced the annual fee.</summary>
+    /// <summary>11: huvudägare, the owner who is invoiced the annual fee.</summary>
     Invoiced = 11,
-    /// <summary>12: co-owner, not invoiced.</summary>
+    /// <summary>12: medägare (co-owner), not invoiced.</summary>
     CoOwner = 12,
-    /// <summary>22: listed on arrival lists.</summary>
+    /// <summary>22: BRFFS, the association's own weeks.</summary>
     Arrival = 22,
 }
 

@@ -1,0 +1,176 @@
+@page "/admin/veckans-gaster"
+@attribute [Authorize(Policy = Policies.Staff)]
+@inject MemberData Data
+@inject ArrivalService Arrivals
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Nav
+
+<PageTitle>Veckans gäster</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Veckans gäster</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="() => Move(-1)" aria-label="Föregående vecka" />
+        <MudText Typo="Typo.h6">Vecka @Vecka, @Ar</MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="() => Move(1)" aria-label="Nästa vecka" />
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@ArrivalText.WeekDates(Ar, Vecka)</MudText>
+        @if ((Ar, Vecka) != ArrivalService.WeekOf(ArrivalText.Today()))
+        {
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="GoToToday">Denna vecka</MudButton>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" Size="Size.Small" Href="@($"admin/stugor?vecka={Vecka}")"
+                   StartIcon="@Icons.Material.Filled.Cabin">Alla ägare vecka @Vecka</MudButton>
+    </MudStack>
+
+    @if (rows is not null)
+    {
+        <MudChipSet T="ArrivalStatus?" @bind-SelectedValue="filter" SelectionMode="SelectionMode.ToggleSelection" Class="mt-3">
+            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.Coming)" Color="Color.Success" Variant="Variant.Outlined">Kommer: @Count(ArrivalStatus.Coming)</MudChip>
+            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.NotComing)" Color="Color.Error" Variant="Variant.Outlined">Kommer inte: @Count(ArrivalStatus.NotComing)</MudChip>
+            <MudChip T="ArrivalStatus?" Value="@((ArrivalStatus?)ArrivalStatus.NotAnswered)" Variant="Variant.Outlined">Ej svarat: @Count(ArrivalStatus.NotAnswered)</MudChip>
+        </MudChipSet>
+    }
+</MudPaper>
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (rows.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Inga stugor är registrerade på vecka @Vecka.</MudAlert>
+}
+else
+{
+    <MudTable T="ArrivalRow" Items="Visible" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Stuga</MudTh>
+            <MudTh>Ägare</MudTh>
+            <MudTh>Telefon</MudTh>
+            <MudTh>Besked</MudTh>
+            <MudTh>Anteckning</MudTh>
+            <MudTh>Senast ändrat</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Stuga">
+                <MudLink Href="@($"admin/stugor?stuga={context.House}")">@context.House</MudLink>
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.SearchCode</MudText>
+            </MudTd>
+            <MudTd DataLabel="Ägare">
+                @foreach (var o in context.Owners)
+                {
+                    <div>
+                        <MudLink Href="@($"admin/medlemmar/{o.MemberId}")">@o.Name</MudLink>
+                        <MudText Typo="Typo.caption" Inline="true" Class="mud-text-secondary"> @ArrivalText.Category(o.Category)</MudText>
+                    </div>
+                }
+                @if (context.Owners.Count == 0) { <MudText Typo="Typo.caption" Color="Color.Warning">Ingen ägare registrerad</MudText> }
+            </MudTd>
+            <MudTd DataLabel="Telefon">
+                @foreach (var o in context.Owners)
+                {
+                    var phone = o.MobilePhone ?? o.Phone;
+                    <div>
+                        @if (phone is not null) { <MudLink Href="@($"tel:{phone.Replace(" ", "").Replace("-", "")}")">@phone</MudLink> }
+                        else { <span>&nbsp;</span> }
+                    </div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Besked">
+                @if (canEdit)
+                {
+                    <MudSelect T="ArrivalStatus" Value="context.Status" ValueChanged="s => Save(context, s, context.Note)"
+                               Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:140px">
+                        @foreach (var s in Enum.GetValues<ArrivalStatus>())
+                        {
+                            <MudSelectItem Value="s">@ArrivalText.Status(s)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(context.Status)">@ArrivalText.Status(context.Status)</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Anteckning">
+                @if (canEdit && context.Status != ArrivalStatus.NotAnswered)
+                {
+                    <MudTextField T="string" Value="context.Note" ValueChanged="n => Save(context, context.Status, n)"
+                                  Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" />
+                }
+                else { @context.Note }
+            </MudTd>
+            <MudTd DataLabel="Senast ändrat">
+                @if (context.UpdatedAtUtc is not null)
+                {
+                    <MudText Typo="Typo.body2">@ArrivalText.Stockholm(context.UpdatedAtUtc.Value)</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.UpdatedBy</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "ar")] public int? ArParam { get; set; }
+    [SupplyParameterFromQuery(Name = "vecka")] public int? VeckaParam { get; set; }
+
+    private int Ar;
+    private int Vecka;
+    private List<ArrivalRow>? rows;
+    private ArrivalStatus? filter;
+    private bool canEdit;
+    private string userName = "";
+
+    private IEnumerable<ArrivalRow> Visible => (rows ?? []).Where(r => filter is null || r.Status == filter);
+    private int Count(ArrivalStatus s) => rows?.Count(r => r.Status == s) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        canEdit = user.IsInRole(Roles.Admin);
+        userName = user.Identity?.Name ?? "Personal";
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var (y, w) = ArrivalService.WeekOf(ArrivalText.Today());
+        Ar = ArParam is >= 2000 and <= 2100 ? ArParam.Value : y;
+        Vecka = VeckaParam is >= 1 && VeckaParam <= ArrivalService.WeeksIn(Ar) ? VeckaParam.Value : (ArParam is null ? w : 1);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        rows = null;
+        await using var db = await Data.OpenAsync();
+        rows = await Arrivals.GetWeekAsync(db, Ar, Vecka);
+    }
+
+    private void Move(int delta)
+    {
+        var (start, _) = ArrivalService.DatesOf(Ar, Vecka);
+        var (y, w) = ArrivalService.WeekOf(start.AddDays(7 * delta));
+        Nav.NavigateTo($"admin/veckans-gaster?ar={y}&vecka={w}");
+    }
+
+    private void GoToToday() => Nav.NavigateTo("admin/veckans-gaster");
+
+    private async Task Save(ArrivalRow row, ArrivalStatus status, string? note)
+    {
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            await Arrivals.SetAsync(db, row.ShareWeekId, row.Year, status, note, userName, ArrivalText.Today());
+            rows = await Arrivals.GetWeekAsync(db, Ar, Vecka);
+            Snackbar.Add($"Stuga {row.House}: {ArrivalText.Status(status)}", Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

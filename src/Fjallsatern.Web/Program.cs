@@ -33,6 +33,7 @@ var fieldOptions = config.GetSection("Security").Get<FieldProtectorOptions>() ??
 builder.Services.AddSingleton<IFieldProtector>(_ => new AesGcmFieldProtector(fieldOptions));
 builder.Services.AddScoped<MemberMatcher>();
 builder.Services.AddScoped<InvoiceService>();
+builder.Services.AddScoped<ArrivalService>();
 
 // On shared IIS hosting there is no user profile to keep these keys in, so without a key folder every
 // app-pool restart would log everyone out. A relative path is taken from the app's own folder.

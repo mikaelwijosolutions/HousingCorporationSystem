@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.Member)]
 @inject MemberData Data
 @inject ISnackbar Snackbar
+@inject ArrivalService Arrivals
 
 <PageTitle>Mina sidor</PageTitle>
 
@@ -54,6 +55,52 @@ else
                             }
                         </tbody>
                     </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.h6">Mina kommande veckor</MudText>
+                <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+                    Meddela föreningen om ni kommer att använda er vecka. Skriv gärna en anteckning och tryck sedan på ”Vi kommer” eller ”Vi kommer inte”. Du kan ändra ditt besked tills veckan är slut.
+                </MudText>
+                @if (myWeeks.Count == 0)
+                {
+                    <MudText>Inga veckor registrerade.</MudText>
+                }
+                else
+                {
+                    <MudTable T="MyWeek" Items="myWeeks" Dense="true" Breakpoint="Breakpoint.Sm" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Vecka</MudTh><MudTh>Stuga</MudTh><MudTh>Besked</MudTh><MudTh>Anteckning</MudTh><MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Vecka">
+                                Vecka @context.WeekNumber, @context.Year
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@ArrivalText.WeekDates(context.Year, context.WeekNumber)</MudText>
+                            </MudTd>
+                            <MudTd DataLabel="Stuga">@context.House</MudTd>
+                            <MudTd DataLabel="Besked">
+                                <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(context.Status)">@ArrivalText.Status(context.Status)</MudChip>
+                                @if (context.UpdatedAtUtc is not null)
+                                {
+                                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.UpdatedBy, @ArrivalText.Stockholm(context.UpdatedAtUtc.Value)</MudText>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Anteckning">
+                                <MudTextField T="string" @bind-Value="notes[Key(context)]" Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" />
+                            </MudTd>
+                            <MudTd>
+                                <MudStack Row="true" Spacing="1">
+                                    <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.Coming ? Variant.Filled : Variant.Outlined)"
+                                               Color="Color.Success" Disabled="savingWeek" OnClick="() => Answer(context, ArrivalStatus.Coming)">Vi kommer</MudButton>
+                                    <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.NotComing ? Variant.Filled : Variant.Outlined)"
+                                               Color="Color.Error" Disabled="savingWeek" OnClick="() => Answer(context, ArrivalStatus.NotComing)">Vi kommer inte</MudButton>
+                                </MudStack>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
                 }
             </MudPaper>
         </MudItem>
@@ -116,6 +163,35 @@ else
     private List<Invoice> invoices = [];
     private MudForm? form;
     private bool saving;
+    private List<MyWeek> myWeeks = [];
+    private Dictionary<string, string?> notes = [];
+    private bool savingWeek;
+
+    private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
+
+    private async Task LoadWeeksAsync(AppDbContext db)
+    {
+        myWeeks = await Arrivals.GetMyWeeksAsync(db, ArrivalText.Today());
+        notes = myWeeks.ToDictionary(Key, w => w.Note);
+    }
+
+    private async Task Answer(MyWeek week, ArrivalStatus status)
+    {
+        savingWeek = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            await Arrivals.SetAsync(db, week.ShareWeekId, week.Year, status, notes.GetValueOrDefault(Key(week)),
+                                    member?.FullName ?? "Medlem", ArrivalText.Today());
+            await LoadWeeksAsync(db);
+            Snackbar.Add($"Tack! Vecka {week.WeekNumber}: {ArrivalText.Status(status).ToLowerInvariant()}.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { savingWeek = false; }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -138,6 +214,7 @@ else
             .ToListAsync();
 
         invoices = await db.Invoices.AsNoTracking().OrderByDescending(i => i.Year).ToListAsync();
+        await LoadWeeksAsync(db);
     }
 
     private async Task SaveAsync()
@@ -169,9 +246,7 @@ else
 
     public static string CategoryText(OwnerCategory c) => c switch
     {
-        OwnerCategory.Invoiced => "Ägare (faktureras)",
-        OwnerCategory.CoOwner => "Delägare",
-        OwnerCategory.Arrival => "Nyttjare",
-        _ => "Övrigt",
+        OwnerCategory.Invoiced => "Huvudägare (faktureras)",
+        _ => ArrivalText.Category(c),
     };
 }

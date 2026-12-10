@@ -1,0 +1,104 @@
+@page "/admin/stugor"
+@attribute [Authorize(Policy = Policies.Staff)]
+@inject MemberData Data
+@inject ArrivalService Arrivals
+@inject NavigationManager Nav
+
+<PageTitle>Stugor och veckor</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Stugor och veckor</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.End" Spacing="3">
+        <MudSelect T="int?" Value="Vecka" ValueChanged="v => Go(v, Stuga)" Label="Vecka" Clearable="true"
+                   Placeholder="Alla veckor" Style="min-width:140px; max-width:160px">
+            @for (var w = 1; w <= 53; w++)
+            {
+                var week = w;
+                <MudSelectItem T="int?" Value="week">Vecka @week</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="int?" Value="Stuga" ValueChanged="h => Go(Vecka, h)" Label="Stuga" Clearable="true"
+                   Placeholder="Alla stugor" Style="min-width:140px; max-width:160px">
+            @foreach (var h in houses)
+            {
+                <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="search" Label="Sök ägare" Immediate="true" DebounceInterval="300" Clearable="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:260px" />
+        @if (Vecka is not null || Stuga is not null)
+        {
+            <MudButton Variant="Variant.Text" OnClick="() => Go(null, null)">Rensa filter</MudButton>
+        }
+    </MudStack>
+</MudPaper>
+
+<MudDataGrid T="OccupancyRow" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null"
+             SortMode="SortMode.Single">
+    <Columns>
+        <TemplateColumn Title="Vecka" SortBy="r => r.WeekNumber">
+            <CellTemplate>
+                <MudLink OnClick="() => Go(context.Item.WeekNumber, Stuga)">@context.Item.WeekNumber</MudLink>
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Stuga" SortBy="r => r.House">
+            <CellTemplate>
+                <MudLink OnClick="() => Go(Vecka, context.Item.House)">@context.Item.House</MudLink>
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.SearchCode" Title="Andel" />
+        <TemplateColumn Title="Ägare" Sortable="false">
+            <CellTemplate>
+                @foreach (var o in context.Item.Owners)
+                {
+                    <div>
+                        <MudLink Href="@($"admin/medlemmar/{o.MemberId}")">@o.Name</MudLink>
+                        <MudText Typo="Typo.caption" Inline="true" Class="mud-text-secondary"> @o.MemberCode · @ArrivalText.Category(o.Category)</MudText>
+                    </div>
+                }
+                @if (context.Item.Owners.Count == 0) { <MudText Typo="Typo.caption" Color="Color.Warning">Ingen ägare registrerad</MudText> }
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Telefon" Sortable="false">
+            <CellTemplate>
+                @foreach (var o in context.Item.Owners)
+                {
+                    <div>@(o.MobilePhone ?? o.Phone)&nbsp;</div>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <NoRecordsContent><MudText>Inga stugor matchar filtret.</MudText></NoRecordsContent>
+    <PagerContent><MudDataGridPager T="OccupancyRow" /></PagerContent>
+</MudDataGrid>
+
+@code {
+    [SupplyParameterFromQuery(Name = "vecka")] public int? Vecka { get; set; }
+    [SupplyParameterFromQuery(Name = "stuga")] public int? Stuga { get; set; }
+
+    private List<OccupancyRow>? rows;
+    private List<int> houses = [];
+    private string? search;
+
+    private IEnumerable<OccupancyRow> Filtered => (rows ?? [])
+        .Where(r => string.IsNullOrWhiteSpace(search)
+                    || r.Owners.Any(o => o.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                                         || o.MemberCode.Contains(search, StringComparison.CurrentCultureIgnoreCase)));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        rows = null;
+        await using var db = await Data.OpenAsync();
+        if (houses.Count == 0) houses = await Arrivals.GetHousesAsync(db);
+        rows = await Arrivals.GetOccupancyAsync(db, Vecka, Stuga);
+    }
+
+    private void Go(int? week, int? house)
+    {
+        var q = new List<string>();
+        if (week is not null) q.Add($"vecka={week}");
+        if (house is not null) q.Add($"stuga={house}");
+        Nav.NavigateTo("admin/stugor" + (q.Count > 0 ? "?" + string.Join("&", q) : ""));
+    }
+}
