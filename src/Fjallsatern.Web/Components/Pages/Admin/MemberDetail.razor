@@ -154,7 +154,15 @@ else
         </MudItem>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-4">
-                <MudText Typo="Typo.h6">Ägande</MudText>
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.h6">Ägande</MudText>
+                    <MudSpacer />
+                    @if (canWrite && member.Ownerships.Any(o => o.Category == OwnerCategory.Invoiced && o.ShareId != null))
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Storefront"
+                                   Href="@($"andelar-till-salu?medlem={member.Id}&salj=1")">Lägg ut till försäljning</MudButton>
+                    }
+                </MudStack>
                 <MudSimpleTable Dense="true">
                     <thead><tr><th>Sök</th><th>Hus</th><th>Veckor</th><th>Kategori</th><th>Köpt</th><th>Pris</th><th></th></tr></thead>
                     <tbody>
@@ -169,6 +177,13 @@ else
                                             <MudIconButton Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small" Color="Color.Primary"
                                                            Href="@($"admin/andelar/{sellShareId}/overlat?fran={member.Id}")" />
                                         </MudTooltip>
+                                        @if (o.Category == OwnerCategory.Invoiced)
+                                        {
+                                            <MudTooltip Text="Lägg ut andelen till försäljning åt medlemmen">
+                                                <MudIconButton Icon="@Icons.Material.Filled.Storefront" Size="Size.Small" Color="Color.Primary"
+                                                               Href="@($"andelar-till-salu?medlem={member.Id}&salj=1&andel={sellShareId}")" />
+                                            </MudTooltip>
+                                        }
                                     }
                                 </td>
                                 <td>@o.Share?.House</td>

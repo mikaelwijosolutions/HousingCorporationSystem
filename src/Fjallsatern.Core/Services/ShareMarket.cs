@@ -88,29 +88,54 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         (await db.ShareListings.AsNoTracking().Where(l => Live.Contains(l.Status)).ToListAsync(ct))
         .GroupBy(l => l.ShareId).ToDictionary(g => g.Key, g => g.First());
 
-    public async Task<MarketResult> CreateListingAsync(int memberId, int shareId, ListingKind kind, string? priceText, string? description,
-                                                       ShareActor? actor = null, CancellationToken ct = default)
+    public Task<MarketResult> CreateListingAsync(int memberId, int shareId, ListingKind kind, string? priceText, string? description,
+                                                 ShareActor? actor = null, CancellationToken ct = default) =>
+        CreateListingsAsync(memberId, [(shareId, priceText)], kind, description, actor, ct);
+
+    /// <summary>
+    /// Puts one or more of the member's shares up for sale or swap in one go, each with its own price (the page can
+    /// give them all the same). Nothing is saved unless every share can be listed.
+    /// </summary>
+    public async Task<MarketResult> CreateListingsAsync(int memberId, IReadOnlyList<(int ShareId, string? PriceText)> items, ListingKind kind,
+                                                        string? description, ShareActor? actor = null, CancellationToken ct = default)
     {
         var errors = new List<string>();
-        Check(errors, "Pris", priceText, 60);
+        if (items.Count == 0) errors.Add("Välj minst en andel.");
+        foreach (var (_, price) in items) Check(errors, "Pris", price, 60);
         Check(errors, "Beskrivning", description, 1000);
-        if (errors.Count > 0) return new(errors);
+        if (errors.Count > 0) return new(errors.Distinct().ToList());
         await using var db = await OpenAsync(ct);
-        if (!await IsMainOwnerAsync(db, memberId, shareId, ct))
-            return MarketResult.Fail("Bara huvudägaren kan lägga ut andelen.");
-        if (await db.ShareListings.AnyAsync(l => l.ShareId == shareId && Live.Contains(l.Status), ct))
-            return MarketResult.Fail("Andelen är redan utlagd. Dra tillbaka den först om du vill ändra den.");
-        var price = Clean(priceText);
-        var listing = new ShareListing
+        var ids = items.Select(i => i.ShareId).Distinct().ToList();
+        var owned = await db.Ownerships.Where(o => o.MemberId == memberId && o.Category == OwnerCategory.Invoiced && o.ShareId != null && ids.Contains(o.ShareId.Value))
+            .Select(o => o.ShareId!.Value).Distinct().ToListAsync(ct);
+        var listed = await db.ShareListings.Where(l => ids.Contains(l.ShareId) && Live.Contains(l.Status)).Select(l => l.ShareId).ToListAsync(ct);
+        var codes = await db.Shares.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.SearchCode, ct);
+        foreach (var id in ids)
         {
-            Kind = kind, ShareId = shareId, SellerMemberId = memberId,
-            PriceText = price, Price = ShareTransfers.ParsePrice(price), Description = Clean(description),
-            Status = ListingStatus.Open, CreatedAtUtc = DateTime.UtcNow,
-        };
-        db.ShareListings.Add(listing);
+            var code = codes.GetValueOrDefault(id, id.ToString());
+            if (!owned.Contains(id)) errors.Add($"Andel {code}: bara huvudägaren kan lägga ut andelen.");
+            else if (listed.Contains(id)) errors.Add($"Andel {code} är redan utlagd. Dra tillbaka den först om du vill ändra den.");
+        }
+        if (errors.Count > 0) return new(errors);
+
+        var created = new List<ShareListing>();
+        foreach (var (shareId, priceText) in items.DistinctBy(i => i.ShareId))
+        {
+            var price = Clean(priceText);
+            var listing = new ShareListing
+            {
+                Kind = kind, ShareId = shareId, SellerMemberId = memberId,
+                PriceText = price, Price = ShareTransfers.ParsePrice(price), Description = Clean(description),
+                Status = ListingStatus.Open, CreatedAtUtc = DateTime.UtcNow,
+            };
+            db.ShareListings.Add(listing);
+            created.Add(listing);
+        }
         await db.SaveChangesAsync(ct);
-        await ShareLog.AddAsync(db, actor, shareId, "listing.created",
-            $"Lade ut andelen {(kind == ListingKind.Sale ? "till salu" : "för byte")}, pris: {price ?? "ej angivet"}", memberId, listing.Id, ct: ct);
+        foreach (var l in created)
+            await ShareLog.AddAsync(db, actor, l.ShareId, "listing.created",
+                $"Lade ut andelen {(kind == ListingKind.Sale ? "till salu" : "för byte")}, pris: {l.PriceText ?? "ej angivet"}"
+                + (created.Count > 1 ? $" (en av {created.Count} andelar som lades ut samtidigt)" : ""), memberId, l.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return MarketResult.Ok;
     }

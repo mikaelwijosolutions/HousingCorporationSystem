@@ -160,4 +160,39 @@ public class ShareMarketTests
         using var member = t.Factory.Create(DataScope.ForMember(t.BertilId));
         Assert.Empty(await member.ShareEvents.ToListAsync());
     }
+
+    [Fact]
+    public async Task Several_shares_are_listed_together_or_not_at_all()
+    {
+        using var t = new TestDb();
+        using (var db = t.Factory.Create(DataScope.Staff))
+        {
+            db.Ownerships.Add(new Ownership { MemberId = t.AnnaId, ShareId = 102, SearchCode = "0102000000", Category = OwnerCategory.Invoiced });
+            db.Ownerships.Remove(await db.Ownerships.SingleAsync(o => o.MemberId == t.BertilId));
+            await db.SaveChangesAsync();
+        }
+        var market = new ShareMarket(t.Factory, Protector);
+        Assert.Equal(2, (await market.OwnSharesAsync(t.AnnaId)).Count);
+
+        // Bertil owns neither: nothing is listed.
+        Assert.False((await market.CreateListingsAsync(t.BertilId, [(101, "1"), (102, "1")], ListingKind.Sale, null)).Succeeded);
+
+        Ok(await market.CreateListingsAsync(t.AnnaId, [(101, "120 000"), (102, "120 000")], ListingKind.Sale, "Säljer båda"));
+        var listed = await market.ListingsAsync(t.BertilId);
+        Assert.Equal(2, listed.Count);
+        Assert.All(listed, l => Assert.Equal("120 000", l.PriceText));
+
+        // Listing them again fails as a whole.
+        Assert.False((await market.CreateListingsAsync(t.AnnaId, [(101, null)], ListingKind.Sale, null)).Succeeded);
+        using var check = t.Factory.Create(DataScope.Staff);
+        Assert.Equal(2, await check.ShareEvents.CountAsync(e => e.Action == "listing.created"));
+    }
+
+    [Fact]
+    public void Member_filter_can_show_only_the_board()
+    {
+        var f = new MemberFilter(OnlyBoard: true);
+        Assert.True(f.Matches("A", "a", null, false, false, null, board: true));
+        Assert.False(f.Matches("A", "a", null, false, false, null, board: false));
+    }
 }
