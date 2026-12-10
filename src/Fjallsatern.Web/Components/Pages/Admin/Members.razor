@@ -1,5 +1,5 @@
 @page "/admin/medlemmar"
-@attribute [Authorize(Policy = Policies.Staff)]
+@attribute [Authorize(Policy = Policies.Read)]
 @inject MemberData Data
 
 <PageTitle>Medlemmar</PageTitle>

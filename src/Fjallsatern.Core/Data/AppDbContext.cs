@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<FeeYear> FeeYears => Set<FeeYear>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -140,6 +141,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(c => c.Code).HasMaxLength(10);
             // Contacts are association-internal: staff only.
             e.HasQueryFilter(c => ScopeIsStaff);
+        });
+
+        b.Entity<IntegrationConnection>(e =>
+        {
+            // Not member data, so no query filter; only pages behind the Integrate permission use it.
+            e.ToTable("IntegrationConnections");
+            e.HasIndex(c => c.Provider).IsUnique();
+            e.Property(c => c.Provider).HasMaxLength(30);
+            e.Property(c => c.ClientId).HasMaxLength(200);
+            // Encrypted secret and tokens are longtext: JWT access tokens can be several KB.
+            e.Property(c => c.AuthorizeUrl).HasMaxLength(500);
+            e.Property(c => c.TokenUrl).HasMaxLength(500);
+            e.Property(c => c.RevocationUrl).HasMaxLength(500);
+            e.Property(c => c.Scopes).HasMaxLength(500);
+            e.Property(c => c.AuthorizeExtraParameters).HasMaxLength(500);
+            e.Property(c => c.ApiBaseUrl).HasMaxLength(500);
+            e.Property(c => c.ConnectedBy).HasMaxLength(256);
+            e.Property(c => c.AccountName).HasMaxLength(200);
+            e.Property(c => c.UpdatedBy).HasMaxLength(256);
+            e.Property(c => c.LastError).HasMaxLength(1000);
+            e.Ignore(c => c.HasClientSecret);
+            e.Ignore(c => c.IsConnected);
         });
     }
 }

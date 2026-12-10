@@ -120,7 +120,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // The context is scoped to the signed-in member: these queries cannot return anyone else's rows.
-        await using var db = await Data.OpenAsync();
+        await using var db = await Data.OpenOwnAsync();
         member = await db.Members.AsNoTracking().SingleOrDefaultAsync();
         if (member is null) return;
 
@@ -147,7 +147,7 @@ else
         saving = true;
         try
         {
-            await using var db = await Data.OpenAsync();
+            await using var db = await Data.OpenOwnAsync();
             var m = await db.Members.SingleAsync();
             m.CareOf = Clean(edit.CareOf);
             m.StreetAddress = Clean(edit.StreetAddress);
