@@ -1,0 +1,198 @@
+@page "/admin/andelsveckor"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+@inject Fjallsatern.Core.Security.IFieldProtector Protector
+
+<PageTitle>Sök andelsveckor</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Sök andelsveckor</MudText>
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    Hitta veckor efter ägarens ålder och kön, eller veckor som inte används och kan hyras ut.
+    Ålder och kön räknas fram ur personnumret; själva personnumret visas inte här.
+</MudText>
+
+<MudPaper Outlined="true" Class="pa-4 mb-4">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" md="6">
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Ägare</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudNumericField T="int?" @bind-Value="minAge" Label="Ålder från" Min="0" Max="120" Clearable="true" Style="max-width:120px" Immediate="true" DebounceInterval="300" />
+                <MudNumericField T="int?" @bind-Value="maxAge" Label="Ålder till" Min="0" Max="120" Clearable="true" Style="max-width:120px" Immediate="true" DebounceInterval="300" />
+                <MudSelect T="Gender" @bind-Value="gender" Label="Kön" Style="max-width:140px">
+                    <MudSelectItem T="Gender" Value="Gender.Unknown">Alla</MudSelectItem>
+                    <MudSelectItem T="Gender" Value="Gender.Female">Kvinna</MudSelectItem>
+                    <MudSelectItem T="Gender" Value="Gender.Male">Man</MudSelectItem>
+                </MudSelect>
+                <MudTooltip Text="Av: ålder och kön gäller bara huvudägaren. På: det räcker att någon ägare (huvudägare eller medägare) passar.">
+                    <MudSwitch @bind-Value="includeCoOwners" Label="Räkna även medägare" Color="Color.Primary" />
+                </MudTooltip>
+            </MudStack>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Användning</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudSelect T="UsageFilter" @bind-Value="usage" Label="Visa" Style="min-width:260px">
+                    <MudSelectItem T="UsageFilter" Value="UsageFilter.All">Alla veckor</MudSelectItem>
+                    <MudSelectItem T="UsageFilter" Value="UsageFilter.Unused">Inte använda de senaste åren</MudSelectItem>
+                    <MudSelectItem T="UsageFilter" Value="UsageFilter.NotComingNext">Svarat "Kommer inte" nästa gång</MudSelectItem>
+                    <MudSelectItem T="UsageFilter" Value="UsageFilter.NotAnsweredNext">Inte svarat för nästa gång</MudSelectItem>
+                </MudSelect>
+                <MudSelect T="int" Value="years" ValueChanged="YearsChanged" Label="Antal år bakåt" Style="max-width:130px">
+                    @for (var i = 1; i <= 5; i++)
+                    {
+                        var n = i;
+                        <MudSelectItem T="int" Value="n">@n år</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (usage == UsageFilter.Unused)
+                {
+                    <MudTooltip Text="På: en vecka där ägaren inte svarat räknas som oanvänd. Av: bara veckor där ägaren uttryckligen svarat Kommer inte.">
+                        <MudSwitch @bind-Value="notAnsweredCounts" Label="Ej svarat räknas som oanvänd" Color="Color.Primary" />
+                    </MudTooltip>
+                }
+            </MudStack>
+        </MudItem>
+        <MudItem xs="12">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudSelect T="int?" @bind-Value="house" Label="Stuga" Clearable="true" Placeholder="Alla stugor" Style="max-width:160px">
+                    @foreach (var h in houses)
+                    {
+                        <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudNumericField T="int?" @bind-Value="week" Label="Vecka" Min="1" Max="53" Clearable="true" Style="max-width:110px" Immediate="true" DebounceInterval="300" />
+                <MudSpacer />
+                <AuthorizeView Policy="@Policies.Reports">
+                    <MudTooltip Text="Laddar ner de veckor som listan visar nu som en Excel-tabell, med kontaktuppgifter till huvudägaren">
+                        <MudButton Href="@ExportEndpoints.ShareWeeksUrl(Filter)" download="" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Download" Style="white-space:nowrap">Exportera till Excel</MudButton>
+                    </MudTooltip>
+                </AuthorizeView>
+            </MudStack>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (usage == UsageFilter.Unused)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+        En vecka räknas som oanvänd när ägaren inte svarat "Kommer" någon av de senaste @years gångerna veckan har varit.
+        Bara år från och med @firstYear räknas, eftersom ankomstbesked började registreras då. Tidigare år är okända, inte oanvända.
+    </MudAlert>
+}
+
+<MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">@Filtered.Count() andelsveckor</MudText>
+
+<MudDataGrid T="FinderRow" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
+             HorizontalScrollbar="true">
+    <Columns>
+        <PropertyColumn Property="r => r.House" Title="Stuga" HeaderStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.WeekNumber" Title="Vecka" HeaderStyle="@Nowrap" />
+        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.ShareId}")">@context.Item.SearchCode</MudLink></CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainName" CellStyle="min-width:160px">
+            <CellTemplate>
+                @if (context.Item.MainOwner is { } m)
+                {
+                    <MudLink Href="@($"admin/medlemmar/{m.MemberId}")">@m.Name</MudLink>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning">Ingen huvudägare</MudText>
+                }
+                @foreach (var c in context.Item.Owners.Where(o => o.Category == OwnerCategory.CoOwner))
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">
+                        medägare @(c.Name + (c.Age is int ca ? $", {ca} år" : ""))
+                    </MudText>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.MainAge" Title="Ålder" HeaderStyle="@Nowrap" />
+        <PropertyColumn Property="r => r.MainGender" Title="Kön" HeaderStyle="@Nowrap" />
+        <TemplateColumn Title="Nästa gång" SortBy="r => r.NextStart" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <CellTemplate>
+                @if (context.Item.NextStart is DateOnly d)
+                {
+                    <span>@d.ToString("yyyy-MM-dd") </span>
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Item.NextStatus)">@ShareWeekFinder.StatusText(context.Item.NextStatus)</MudChip>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <TemplateColumn Title="Senaste åren" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <HeaderTemplate>
+                <MudTooltip Text="Hur ägaren svarade de senaste gångerna veckan har varit: kommer / kommer inte / ej svarat.">
+                    <span style="white-space:nowrap">Senaste @years år <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
+                </MudTooltip>
+            </HeaderTemplate>
+            <CellTemplate>
+                @if (context.Item.CountedTimes == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Ingen historik</MudText>
+                }
+                else
+                {
+                    <span>@context.Item.Coming / @context.Item.NotComing / @context.Item.NotAnswered</span>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.LastComingYear" Title="Senast kommit" HeaderStyle="@Nowrap" />
+        <TemplateColumn Title="Kontakt" Sortable="false" CellStyle="min-width:160px">
+            <CellTemplate>
+                @if (context.Item.MainOwner is { } m)
+                {
+                    <MudText Typo="Typo.body2">@(m.MobilePhone ?? m.Phone)</MudText>
+                    @if (m.Email is not null) { <MudLink Typo="Typo.caption" Href="@($"mailto:{m.Email}")">@m.Email</MudLink> }
+                }
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <PagerContent><MudDataGridPager T="FinderRow" /></PagerContent>
+</MudDataGrid>
+
+@code {
+    private const string Nowrap = "white-space:nowrap";
+
+    private List<FinderRow>? rows;
+    private List<int> houses = [];
+    private int firstYear;
+    private int? minAge, maxAge, house, week;
+    private Gender gender;
+    private bool includeCoOwners;
+    private UsageFilter usage;
+    private int years = 3;
+    private bool notAnsweredCounts = true;
+
+    private ShareWeekFilter Filter => new(minAge, maxAge, gender, includeCoOwners, house, week, usage, years, notAnsweredCounts);
+
+    // House and week are filtered here too, so the rows load once per choice of years.
+    private IEnumerable<FinderRow> Filtered => (rows ?? [])
+        .Where(r => (house is null || r.House == house) && (week is null || r.WeekNumber == week))
+        .Where(r => ShareWeekFinder.Matches(r, Filter));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task YearsChanged(int value)
+    {
+        years = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        rows = null;
+        var today = ArrivalText.Today();
+        await using var db = await Data.OpenAsync();
+        firstYear = await db.ArrivalNotices.AsNoTracking().Select(n => (int?)n.Year).MinAsync() ?? ArrivalService.WeekOf(today).Year;
+        rows = await ShareWeekFinder.SearchAsync(db, new ShareWeekFilter(Years: years), Protector, today);
+        houses = rows.Select(r => r.House).Distinct().Order().ToList();
+    }
+
+    private static Color StatusColor(ArrivalStatus s) => s switch
+    {
+        ArrivalStatus.Coming => Color.Success,
+        ArrivalStatus.NotComing => Color.Error,
+        _ => Color.Default,
+    };
+}
