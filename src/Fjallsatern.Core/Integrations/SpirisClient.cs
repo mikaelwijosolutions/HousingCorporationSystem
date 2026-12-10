@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace Fjallsatern.Core.Integrations;
 
 /// <summary>
-/// Calls the Spiris (Visma eAccounting) API with the stored connection. For now only a connection
-/// test; customer export builds on <see cref="SendAsync"/>.
+/// Calls the Spiris (Visma eAccounting) API with the stored connection: a connection test and reading
+/// customers (to link members); customer export builds on <see cref="SendAsync"/>.
 /// </summary>
 public class SpirisClient(OAuth2Service oauth, HttpClient http)
 {
@@ -31,6 +31,41 @@ public class SpirisClient(OAuth2Service oauth, HttpClient http)
             throw;
         }
     }
+
+    /// <summary>All customers in Spiris, read page by page.</summary>
+    public async Task<List<SpirisCustomer>> GetCustomersAsync(CancellationToken ct = default)
+    {
+        const int pageSize = 500;
+        var result = new List<SpirisCustomer>();
+        for (var page = 1; page <= 200; page++)
+        {
+            using var res = await SendAsync(HttpMethod.Get, $"customers?$page={page}&$pagesize={pageSize}", ct);
+            var json = await res.Content.ReadAsStringAsync(ct);
+            int totalPages;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("Data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    throw new IntegrationException("Oväntat svar från Spiris (kundlistan saknar Data).");
+                foreach (var c in data.EnumerateArray())
+                {
+                    var id = Str(c, "Id");
+                    if (string.IsNullOrEmpty(id)) continue;
+                    result.Add(new SpirisCustomer(id, Str(c, "CustomerNumber"), Str(c, "CorporateIdentityNumber"),
+                                                  Str(c, "Name") ?? "", !c.TryGetProperty("IsActive", out var a) || a.ValueKind != JsonValueKind.False));
+                }
+                totalPages = root.TryGetProperty("Meta", out var meta) && meta.TryGetProperty("TotalNumberOfPages", out var tp)
+                             && tp.TryGetInt32(out var n) ? n : (data.GetArrayLength() < pageSize ? page : page + 1);
+            }
+            catch (JsonException ex) { throw new IntegrationException("Oväntat svar från Spiris.", ex); }
+            if (page >= totalPages) break;
+        }
+        return result;
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>Sends an authorised request to a path under the API base URL, e.g. "customers".</summary>
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, CancellationToken ct = default, HttpContent? content = null)

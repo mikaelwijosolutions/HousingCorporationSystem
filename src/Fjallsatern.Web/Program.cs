@@ -45,6 +45,7 @@ builder.Services.AddSingleton(sp => new SystemSettings(sp.GetRequiredService<IDb
 builder.Services.AddSingleton<AdminInboxSignal>();
 builder.Services.AddScoped<ArrivalNotifier>();
 builder.Services.AddScoped<StaffUsers>();
+builder.Services.AddScoped<SpirisMembers>();
 
 // ---- External systems (OAuth2), e.g. Spiris ----
 builder.Services.AddSingleton(TimeProvider.System);
