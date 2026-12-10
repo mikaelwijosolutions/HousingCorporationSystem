@@ -544,6 +544,14 @@ namespace Fjallsatern.Core.Data.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("varchar(60)");
 
+                    b.Property<string>("SpirisCustomerId")
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<string>("SpirisCustomerNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -561,6 +569,8 @@ namespace Fjallsatern.Core.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("PersonalNumberLookup");
+
+                    b.HasIndex("SpirisCustomerId");
 
                     b.ToTable("Members", (string)null);
                 });

@@ -103,6 +103,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(m => m.Phone).HasMaxLength(30);
             e.Property(m => m.WorkPhone).HasMaxLength(30);
             e.Property(m => m.MobilePhone).HasMaxLength(30);
+            e.Property(m => m.SpirisCustomerId).HasMaxLength(36);
+            e.Property(m => m.SpirisCustomerNumber).HasMaxLength(30);
+            e.HasIndex(m => m.SpirisCustomerId);
             e.Ignore(m => m.FullName);
             e.HasQueryFilter(m => ScopeIsStaff || m.Id == ScopeMemberId);
         });
