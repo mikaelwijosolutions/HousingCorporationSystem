@@ -50,13 +50,19 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
     private static readonly InterestStatus[] Active = [InterestStatus.Pending, InterestStatus.Accepted];
     private static readonly ListingStatus[] Live = [ListingStatus.Open, ListingStatus.Reserved];
 
+    /// <summary>
+    /// Who may sell or swap a share: the huvudägare (11), or the association for its own weeks (22, BRFFS).
+    /// Städveckor (10) are the association's cleaning weeks and are not for sale. The buyer always becomes 11.
+    /// </summary>
+    public static readonly OwnerCategory[] SellerCategories = [OwnerCategory.Invoiced, OwnerCategory.Arrival];
+
     private Task<AppDbContext> OpenAsync(CancellationToken ct) => factory.CreateAsync(DataScope.Staff, ct);
 
     /// <summary>The shares the member is huvudägare of, which they may list or offer in a swap.</summary>
     public async Task<List<MarketShare>> OwnSharesAsync(int memberId, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct);
-        var ids = await db.Ownerships.Where(o => o.MemberId == memberId && o.Category == OwnerCategory.Invoiced && o.ShareId != null)
+        var ids = await db.Ownerships.Where(o => o.MemberId == memberId && SellerCategories.Contains(o.Category) && o.ShareId != null)
             .Select(o => o.ShareId!.Value).Distinct().ToListAsync(ct);
         return await SharesAsync(db, ids, ct);
     }
@@ -106,14 +112,14 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         if (errors.Count > 0) return new(errors.Distinct().ToList());
         await using var db = await OpenAsync(ct);
         var ids = items.Select(i => i.ShareId).Distinct().ToList();
-        var owned = await db.Ownerships.Where(o => o.MemberId == memberId && o.Category == OwnerCategory.Invoiced && o.ShareId != null && ids.Contains(o.ShareId.Value))
+        var owned = await db.Ownerships.Where(o => o.MemberId == memberId && SellerCategories.Contains(o.Category) && o.ShareId != null && ids.Contains(o.ShareId.Value))
             .Select(o => o.ShareId!.Value).Distinct().ToListAsync(ct);
         var listed = await db.ShareListings.Where(l => ids.Contains(l.ShareId) && Live.Contains(l.Status)).Select(l => l.ShareId).ToListAsync(ct);
         var codes = await db.Shares.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.SearchCode, ct);
         foreach (var id in ids)
         {
             var code = codes.GetValueOrDefault(id, id.ToString());
-            if (!owned.Contains(id)) errors.Add($"Andel {code}: bara huvudägaren kan lägga ut andelen.");
+            if (!owned.Contains(id)) errors.Add($"Andel {code}: bara huvudägaren (11), eller föreningen för sina egna veckor (22), kan lägga ut andelen.");
             else if (listed.Contains(id)) errors.Add($"Andel {code} är redan utlagd. Dra tillbaka den först om du vill ändra den.");
         }
         if (errors.Count > 0) return new(errors);
@@ -390,7 +396,7 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         await db.Members.Where(m => m.Id == memberId).Select(m => (m.FirstName + " " + m.LastName).Trim()).SingleOrDefaultAsync(ct) ?? $"medlem {memberId}";
 
     private static Task<bool> IsMainOwnerAsync(AppDbContext db, int memberId, int shareId, CancellationToken ct) =>
-        db.Ownerships.AnyAsync(o => o.ShareId == shareId && o.MemberId == memberId && o.Category == OwnerCategory.Invoiced, ct);
+        db.Ownerships.AnyAsync(o => o.ShareId == shareId && o.MemberId == memberId && SellerCategories.Contains(o.Category), ct);
 
     private static async Task<string> CodeAsync(AppDbContext db, int shareId, CancellationToken ct) =>
         await db.Shares.Where(s => s.Id == shareId).Select(s => s.SearchCode).SingleOrDefaultAsync(ct) ?? shareId.ToString();
