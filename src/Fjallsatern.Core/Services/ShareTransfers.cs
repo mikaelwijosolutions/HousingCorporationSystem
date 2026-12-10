@@ -167,6 +167,8 @@ public static partial class ShareTransfers
         var leavers = leavingRows
             .GroupBy(o => o.MemberId)
             .Select(g => g.OrderBy(o => o.Category == OwnerCategory.Invoiced ? 0 : 1).First())
+            // Copied now: the main row's Member is about to become the buyer.
+            .Select(o => (o.MemberId, o.Member, o.Category))
             .ToList();
         foreach (var row in leavers)
         {
