@@ -1,5 +1,5 @@
 @page "/admin/veckans-gaster"
-@attribute [Authorize(Policy = Policies.Read)]
+@attribute [Authorize(Policy = Policies.Admin)]
 @inject MemberData Data
 @inject ArrivalService Arrivals
 @inject ISnackbar Snackbar
@@ -131,7 +131,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
-        canEdit = user.IsInRole(Roles.SystemAdmin) || user.IsInRole(Roles.Write);
+        canEdit = Roles.IsAdministrator(user.IsInRole);
         userName = user.Identity?.Name ?? "Personal";
     }
 

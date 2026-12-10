@@ -34,14 +34,16 @@ Staff permissions are Identity roles and can be combined on one user:
 
 | Permission | Role | Gives |
 | --- | --- | --- |
-| Systemadmin | `SystemAdmin` | Everything, including users, permissions and revealing personnummer |
-| Skriva | `Write` | Change members, ownerships and annual fees (includes Läsa) |
-| Läsa | `Read` | See members, ownerships and invoices |
+| Systemadmin | `SystemAdmin` | Everything: the Administration pages (members, fees, cabins, arrivals), users and permissions |
+| Administratör | `Administrator` | The Administration pages; not users, permissions or personnummer |
+| Skriva | `Write` | Own data and cabin on Mina sidor; may change contact details and answer arrivals |
+| Läsa | `Read` | Own data and cabin on Mina sidor, read-only (unless also Skriva) |
 | Rapporter | `Reports` | Reports (policy ready for the coming PDF reports) |
 | Exportera | `Export` | Exports, e.g. customers to Spiris (policy ready for the export) |
 | Integrera | `Integrate` | **Administration > Integrationer**: OAuth2 settings and connection for external systems |
 
-Läsa, Skriva, Rapporter, Exportera and Systemadmin see every member's data; Integrera alone sees none.
+Läsa and Skriva give no admin access: those users only see their own linked share owner on Mina sidor.
+Systemadmin, Administratör, Rapporter and Exportera see every member's data; Integrera alone sees none.
 The migration that added these turned the old `Admin` role into Systemadmin and `Board` into Läsa.
 
 ## Integrations (Spiris)

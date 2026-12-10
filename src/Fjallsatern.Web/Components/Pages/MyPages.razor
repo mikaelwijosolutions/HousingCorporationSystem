@@ -3,6 +3,7 @@
 @inject MemberData Data
 @inject ISnackbar Snackbar
 @inject ArrivalService Arrivals
+@inject AuthenticationStateProvider Auth
 
 <PageTitle>Mina sidor</PageTitle>
 
@@ -19,7 +20,7 @@ else
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-4">
                 <MudText Typo="Typo.h6" GutterBottom="true">Kontaktuppgifter</MudText>
-                <MudForm @ref="form">
+                <MudForm @ref="form" ReadOnly="!canEdit">
                     <MudTextField @bind-Value="edit.CareOf" Label="c/o" MaxLength="60" />
                     <MudTextField @bind-Value="edit.StreetAddress" Label="Gatuadress" MaxLength="60" />
                     <MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" />
@@ -28,7 +29,7 @@ else
                     <MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" />
                     <MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" />
                 </MudForm>
-                <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="saving">Spara</MudButton>
+                <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="saving || !canEdit">Spara</MudButton>
             </MudPaper>
         </MudItem>
 
@@ -89,14 +90,14 @@ else
                                 }
                             </MudTd>
                             <MudTd DataLabel="Anteckning">
-                                <MudTextField T="string" @bind-Value="notes[Key(context)]" Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" />
+                                <MudTextField T="string" @bind-Value="notes[Key(context)]" Placeholder="t.ex. ankomst lördag, 4 pers." MaxLength="200" Margin="Margin.Dense" ReadOnly="!canEdit" />
                             </MudTd>
                             <MudTd>
                                 <MudStack Row="true" Spacing="1">
                                     <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.Coming ? Variant.Filled : Variant.Outlined)"
-                                               Color="Color.Success" Disabled="savingWeek" OnClick="() => Answer(context, ArrivalStatus.Coming)">Vi kommer</MudButton>
+                                               Color="Color.Success" Disabled="savingWeek || !canEdit" OnClick="() => Answer(context, ArrivalStatus.Coming)">Vi kommer</MudButton>
                                     <MudButton Size="Size.Small" Variant="@(context.Status == ArrivalStatus.NotComing ? Variant.Filled : Variant.Outlined)"
-                                               Color="Color.Error" Disabled="savingWeek" OnClick="() => Answer(context, ArrivalStatus.NotComing)">Vi kommer inte</MudButton>
+                                               Color="Color.Error" Disabled="savingWeek || !canEdit" OnClick="() => Answer(context, ArrivalStatus.NotComing)">Vi kommer inte</MudButton>
                                 </MudStack>
                             </MudTd>
                         </RowTemplate>
@@ -166,6 +167,8 @@ else
     private List<MyWeek> myWeeks = [];
     private Dictionary<string, string?> notes = [];
     private bool savingWeek;
+    // Läsa without Skriva: Mina sidor is read-only.
+    private bool canEdit;
 
     private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
 
@@ -177,6 +180,7 @@ else
 
     private async Task Answer(MyWeek week, ArrivalStatus status)
     {
+        if (!canEdit) return;
         savingWeek = true;
         try
         {
@@ -195,6 +199,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        canEdit = Roles.CanEditOwn((await Auth.GetAuthenticationStateAsync()).User.IsInRole);
         // The context is scoped to the signed-in member: these queries cannot return anyone else's rows.
         await using var db = await Data.OpenOwnAsync();
         member = await db.Members.AsNoTracking().SingleOrDefaultAsync();
@@ -219,6 +224,7 @@ else
 
     private async Task SaveAsync()
     {
+        if (!canEdit) return;
         await form!.ValidateAsync();
         if (!form.IsValid) return;
         saving = true;

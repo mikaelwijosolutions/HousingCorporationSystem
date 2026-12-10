@@ -5,11 +5,14 @@
     </AuthorizeView>
     <AuthorizeView Policy="@Policies.Staff">
         <div class="fs-nav-heading">Administration</div>
-        <AuthorizeView Policy="@Policies.Read" Context="read">
+        <AuthorizeView Policy="@Policies.Admin" Context="admin">
             <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Outlined.EventAvailable">Veckans gäster</MudNavLink>
             <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Outlined.Cabin">Stugor och veckor</MudNavLink>
             <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Outlined.People">Medlemmar</MudNavLink>
             <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Outlined.Receipt">Årsavgift</MudNavLink>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Policies.Export" Context="export">
+            <MudNavLink Href="@ExportEndpoints.MembersPath.TrimStart('/')" Target="_blank" Icon="@Icons.Material.Outlined.Download">Exportera medlemsregister</MudNavLink>
         </AuthorizeView>
         <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
             <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Outlined.Hub">Integrationer</MudNavLink>
