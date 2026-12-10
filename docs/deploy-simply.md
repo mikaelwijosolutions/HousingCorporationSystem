@@ -129,12 +129,12 @@ Same setup as the Skumpa project.
    | Kind | Name | Value |
    | --- | --- | --- |
    | Variable | `APP_SITE_PRODUCTION` | `hcs.wijosolutions.se` |
-   | Variable | `MSDEPLOY_SERVER` | Web Deploy server, e.g. `nt38.unoeuro.com` |
-   | Variable | `MSDEPLOY_USER` | Web Deploy / FTP user, usually the domain, e.g. `wijosolutions.se` |
    | Secret | `WEBDEPLOY_PASSWORD` | the Web Deploy / FTP password |
    | Secret | `DB_CONNECTION_PRODUCTION` | the connection string from step 2. Optional: when set, migrations run automatically before each deploy |
 
-   Repository-level is fine; the names match the Skumpa repo.
+   Repository-level is fine; the names match the Skumpa repo. As in Skumpa, the Web Deploy server
+   (`nt38.unoeuro.com`) and user (`wijosolutions.se`) are written in the workflow itself (`MSDEPLOY_SERVER`,
+   `MSDEPLOY_USER` at the top of `.github/workflows/deploy.yml`); change them there if the control panel differs.
 
 3. Deploy in either of these ways:
    * **Actions > Deploy to simply.com > Run workflow** (choose `all`, `migrations` or `app`), or

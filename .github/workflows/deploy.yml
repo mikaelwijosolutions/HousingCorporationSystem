@@ -14,8 +14,6 @@
 #
 # Secrets / variables (Settings -> Secrets and variables -> Actions), named as in Skumpa:
 #   variable APP_SITE_PRODUCTION      IIS site name of the app: hcs.wijosolutions.se (required)
-#   variable MSDEPLOY_SERVER          Web Deploy server, e.g. nt38.unoeuro.com (required)
-#   variable MSDEPLOY_USER            Web Deploy / FTP user, e.g. wijosolutions.se (required)
 #   secret   WEBDEPLOY_PASSWORD       Web Deploy / FTP password (required)
 #   secret   DB_CONNECTION_PRODUCTION optional MySQL connection string; when set, migrations run
 #                                     before the app is published, otherwise that step is skipped.
@@ -41,6 +39,9 @@ permissions:
   contents: read
 
 env:
+  # simply.com Web Deploy server and user, as in Skumpa. Change here if the control panel says otherwise.
+  MSDEPLOY_SERVER: nt38.unoeuro.com
+  MSDEPLOY_USER: wijosolutions.se
   DOTNET_NOLOGO: "true"
 
 jobs:
@@ -63,15 +64,11 @@ jobs:
         shell: pwsh
         env:
           PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
-          SERVER: ${{ vars.MSDEPLOY_SERVER }}
-          WD_USER: ${{ vars.MSDEPLOY_USER }}
           SITE: ${{ vars.APP_SITE_PRODUCTION }}
         run: |
           Write-Host "Deploying '$env:TARGET' to production from $env:GITHUB_SHA"
           if ($env:TARGET -in @("all","app")) {
             $missing = @()
-            if (-not $env:SERVER)  { $missing += "variable MSDEPLOY_SERVER" }
-            if (-not $env:WD_USER) { $missing += "variable MSDEPLOY_USER" }
             if (-not $env:SITE)    { $missing += "variable APP_SITE_PRODUCTION" }
             if (-not $env:PW)      { $missing += "secret WEBDEPLOY_PASSWORD" }
             if ($missing) { Write-Host "::error title=Settings::Not set: $($missing -join ', ')"; exit 1 }
@@ -112,8 +109,6 @@ jobs:
         shell: pwsh
         env:
           PW: ${{ secrets.WEBDEPLOY_PASSWORD }}
-          SERVER: ${{ vars.MSDEPLOY_SERVER }}
-          WD_USER: ${{ vars.MSDEPLOY_USER }}
           SITE: ${{ vars.APP_SITE_PRODUCTION }}
         run: |
           . ./.github/scripts/run.ps1
@@ -122,10 +117,10 @@ jobs:
               /p:RuntimeIdentifier=win-x86 `
               /p:SelfContained=true `
               /p:WebPublishMethod=MSDeploy `
-              /p:MSDeployServiceURL=$env:SERVER `
+              /p:MSDeployServiceURL=$env:MSDEPLOY_SERVER `
               /p:MSDeployPublishMethod=WMSVC `
               /p:DeployIisAppPath=$env:SITE `
-              /p:UserName=$env:WD_USER `
+              /p:UserName=$env:MSDEPLOY_USER `
               /p:Password=$env:PW `
               /p:AllowUntrustedCertificate=true `
               /p:EnableMSDeployAppOffline=true `
