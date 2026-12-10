@@ -35,6 +35,7 @@ builder.Services.AddSingleton<IFieldProtector>(_ => new AesGcmFieldProtector(fie
 builder.Services.AddScoped<MemberMatcher>();
 builder.Services.AddScoped<InvoiceService>();
 builder.Services.AddScoped<ArrivalService>();
+builder.Services.AddSingleton(config.GetSection("Stay").Get<StayOptions>() ?? new StayOptions());
 builder.Services.AddScoped<StaffUsers>();
 
 // ---- External systems (OAuth2), e.g. Spiris ----

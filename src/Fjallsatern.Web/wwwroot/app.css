@@ -441,3 +441,33 @@ h1:focus {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+/* Check-out checklist */
+.fs-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+    .fs-checklist .mud-checkbox {
+        align-items: flex-start;
+    }
+
+    .fs-checklist .mud-checkbox .mud-typography {
+        display: flex;
+        flex-direction: column;
+        padding-top: .55rem;
+    }
+
+.fs-check-title {
+    font-weight: 500;
+}
+
+.fs-check-help {
+    font-size: .85rem;
+    color: var(--fs-muted);
+}
+
+.fs-details {
+    font-size: .8rem;
+    color: var(--fs-muted);
+}

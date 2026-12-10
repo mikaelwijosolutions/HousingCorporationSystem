@@ -52,15 +52,15 @@
     </NotAuthorized>
 </AuthorizeView>
 
-<MudText Typo="Typo.h6" Class="fs-section-title">Inför vistelsen</MudText>
+<MudText Typo="Typo.h6" Class="fs-section-title">Inför och efter vistelsen</MudText>
 <MudGrid Spacing="3" Class="mb-8">
-    @foreach (var link in SiteLinks.Stay)
+    @foreach (var (title, href, icon, text) in stayShortcuts)
     {
-        <MudItem xs="12" sm="6" md="3">
-            <a href="@link.Url" target="_blank" rel="noopener" class="fs-tile">
-                <MudIcon Icon="@link.Icon" Class="fs-tile-icon" />
-                <span class="fs-tile-title">@link.Title <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Class="fs-tile-ext" /></span>
-                <span class="fs-tile-text">@link.Description</span>
+        <MudItem xs="12" sm="6">
+            <a href="@href" class="fs-tile">
+                <MudIcon Icon="@icon" Class="fs-tile-icon" />
+                <span class="fs-tile-title">@title</span>
+                <span class="fs-tile-text">@text</span>
             </a>
         </MudItem>
     }
@@ -83,6 +83,14 @@
 </MudPaper>
 
 @code {
+    private static readonly (string Title, string Href, string Icon, string Text)[] stayShortcuts =
+    [
+        ("Ankomstanmälan", "ankomstanmalan", Icons.Material.Outlined.HowToReg,
+         "Anmäl ankomst innan ni åker upp, beställ linne och ved. Utan anmälan ingen nyckel och ingen värme."),
+        ("Utcheckning", "utcheckning", Icons.Material.Outlined.CleaningServices,
+         "Bekräfta nyckel, städning och betalning när ni åker hem, och tipsa om sådant som behöver lagas."),
+    ];
+
     private static readonly (string Title, string Href, string Icon, string Text)[] adminShortcuts =
     [
         ("Veckans gäster", "admin/veckans-gaster", Icons.Material.Outlined.EventAvailable, "Vilka som kommer och inte kommer i veckan"),
