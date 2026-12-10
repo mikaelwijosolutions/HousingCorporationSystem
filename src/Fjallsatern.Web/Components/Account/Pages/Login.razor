@@ -11,15 +11,16 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject Fjallsatern.Web.Services.BankIdOptions BankId
+@inject Fjallsatern.Core.Services.SystemSettings Settings
 @using Fjallsatern.Web.Services
 
 <PageTitle>Logga in</PageTitle>
 
 <div class="fs-auth-header">
-    <img src="img/lodjuret.webp" alt="" width="64" height="62" />
+    <img src="@site.LogoUrl" alt="" height="62" class="fs-logo" />
     <div>
         <h1>Logga in</h1>
-        <p>Brf Fjällsätern, Tänndalen</p>
+        <p>@site.NameAndPlace(", ")</p>
     </div>
 </div>
 <StatusMessage Message="@errorMessage" />
@@ -84,9 +85,13 @@
     [SupplyParameterFromQuery(Name = "email")]
     private string? PrefillEmail { get; set; }
 
+    private Fjallsatern.Core.Services.SettingsValues site = new();
+
     protected override async Task OnInitializedAsync()
     {
         Input ??= new();
+        site = Settings.Current;
+        try { site = await Settings.GetAsync(); } catch (Exception) { }
 
         editContext = new EditContext(Input);
 
