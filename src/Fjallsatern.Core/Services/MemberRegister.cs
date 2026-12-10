@@ -7,11 +7,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Fjallsatern.Core.Services;
 
 /// <summary>The member list filter, shared by the Medlemmar page and the Excel export.</summary>
-public sealed record MemberFilter(string? Search = null, bool ShowFormer = false, bool OnlyReview = false)
+public sealed record MemberFilter(string? Search = null, bool ShowFormer = false, bool OnlyReview = false, bool OnlyBoard = false)
 {
     public bool Matches(string name, string code, string? postalAddress, bool former, bool needsReview,
-                        string? personalNumber = null) =>
+                        string? personalNumber = null, bool board = false) =>
         (ShowFormer || !former)
+        && (!OnlyBoard || board)
         && (!OnlyReview || needsReview)
         && (string.IsNullOrWhiteSpace(Search)
             || name.Contains(Search.Trim(), StringComparison.CurrentCultureIgnoreCase)
@@ -63,7 +64,7 @@ public static class MemberRegister
             var needsReview = m.Ownerships.Any(o => o.NeedsReview);
             if (!filter.Matches((m.LastName + " " + m.FirstName).Trim(), m.MemberCode, m.PostalAddress,
                                 m.Status == MemberStatus.Former, needsReview,
-                                protector?.DecryptForDisplay(m.PersonalNumberEncrypted))) continue;
+                                protector?.DecryptForDisplay(m.PersonalNumberEncrypted), m.IsBoardMember)) continue;
 
             Row Make(Ownership? o) => new(m.MemberCode, m.LastName, m.FirstName, m.CareOf, m.StreetAddress, m.PostalAddress,
                 m.Email, m.Phone, m.WorkPhone, m.MobilePhone, m.IsBoardMember, m.Status == MemberStatus.Former,

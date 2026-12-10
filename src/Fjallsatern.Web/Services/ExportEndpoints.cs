@@ -15,16 +15,17 @@ public static class ExportEndpoints
         if (!string.IsNullOrWhiteSpace(f.Search)) q.Add("search=" + Uri.EscapeDataString(f.Search.Trim()));
         if (f.ShowFormer) q.Add("former=true");
         if (f.OnlyReview) q.Add("review=true");
+        if (f.OnlyBoard) q.Add("board=true");
         return MembersPath.TrimStart('/') + (q.Count > 0 ? "?" + string.Join("&", q) : "");
     }
 
     public static void MapExportEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet(MembersPath, async (string? search, bool? former, bool? review, HttpContext ctx,
+        app.MapGet(MembersPath, async (string? search, bool? former, bool? review, bool? board, HttpContext ctx,
                                        ScopedDbContextFactory factory, Fjallsatern.Core.Security.IFieldProtector protector, ILogger<ExportLog> logger) =>
             {
                 await using var db = await factory.CreateAsync(MemberData.ScopeFor(ctx.User), ctx.RequestAborted);
-                var filter = new MemberFilter(search, former == true, review == true);
+                var filter = new MemberFilter(search, former == true, review == true, board == true);
                 var rows = await MemberRegister.LoadAsync(db, filter, protector, ctx.RequestAborted);
                 logger.LogInformation("Audit: {User} exported the member register ({Count} rows, filter {Filter})",
                                       ctx.User.Identity?.Name, rows.Count, filter);
