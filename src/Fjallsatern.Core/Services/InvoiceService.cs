@@ -40,6 +40,62 @@ public class InvoiceService
         return candidates.Count;
     }
 
+    /// <summary>
+    /// Changes the price per week from <paramref name="fromYear"/> onwards: that year and every later
+    /// year already set up get the new price, and "Nytt år" copies it on from there. If the year does not
+    /// exist yet it is created from the latest year. Paid invoices are never touched; unpaid invoices for
+    /// those years are recalculated only when <paramref name="recalculateUnpaid"/> is set.
+    /// </summary>
+    public async Task<PriceChangeResult> ChangePricePerWeekAsync(
+        AppDbContext db, int fromYear, decimal newPrice, bool recalculateUnpaid, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) throw new UnauthorizedAccessException("Only staff can change the fee.");
+        if (newPrice < 0) throw new ArgumentOutOfRangeException(nameof(newPrice), "Priset kan inte vara negativt.");
+
+        var years = await db.FeeYears.Where(f => f.Year >= fromYear).ToListAsync(ct);
+        if (!years.Any(f => f.Year == fromYear))
+        {
+            var template = await db.FeeYears.AsNoTracking().Where(f => f.Year < fromYear)
+                .OrderByDescending(f => f.Year).FirstOrDefaultAsync(ct);
+            var month = template?.DueDate.Month ?? 1;
+            var created = new FeeYear
+            {
+                Year = fromYear,
+                DueDate = new DateOnly(fromYear, month, Math.Min(template?.DueDate.Day ?? 31, DateTime.DaysInMonth(fromYear, month))),
+                WealthBase = template?.WealthBase ?? 0,
+                ReminderFee1 = template?.ReminderFee1 ?? 0,
+                ReminderFee2 = template?.ReminderFee2 ?? 0,
+                ReminderFee3 = template?.ReminderFee3 ?? 0,
+            };
+            db.FeeYears.Add(created);
+            years.Add(created);
+        }
+        foreach (var y in years) y.PricePerWeek = newPrice;
+
+        var recalculated = 0;
+        if (recalculateUnpaid)
+        {
+            var unpaid = await db.Invoices.Where(i => i.Year >= fromYear && i.PaidOn == null).ToListAsync(ct);
+            foreach (var inv in unpaid)
+            {
+                var amount = Calculate(inv.Weeks, newPrice);
+                if (inv.Amount == amount) continue;
+                inv.Amount = amount;
+                recalculated++;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        return new PriceChangeResult(years.Select(y => y.Year).Order().ToList(), recalculated);
+    }
+
+    /// <summary>How many invoices from <paramref name="fromYear"/> on are paid and unpaid, to show before a price change.</summary>
+    public async Task<(int Paid, int Unpaid)> CountInvoicesFromAsync(AppDbContext db, int fromYear, CancellationToken ct = default)
+    {
+        var paid = await db.Invoices.CountAsync(i => i.Year >= fromYear && i.PaidOn != null, ct);
+        var unpaid = await db.Invoices.CountAsync(i => i.Year >= fromYear && i.PaidOn == null, ct);
+        return (paid, unpaid);
+    }
+
     public static decimal Calculate(int weeks, decimal pricePerWeek) => weeks * pricePerWeek;
 
     /// <summary>Reminder fee for a given reminder level (Favg, Favg2, Favg3 in Access).</summary>
@@ -51,3 +107,5 @@ public class InvoiceService
         _ => 0m,
     };
 }
+
+public sealed record PriceChangeResult(IReadOnlyList<int> Years, int InvoicesRecalculated);
