@@ -1,7 +1,7 @@
 # Deploying to simply.com (hcs.wijosolutions.se)
 
 This guide puts the app on a simply.com **ASP (Windows) web hosting** plan at `https://hcs.wijosolutions.se`,
-with a staging copy at `https://hcs.test.wijosolutions.se`.
+with a staging copy at `https://hcs.staging.wijosolutions.se`.
 
 ## What simply.com supports, and how this app fits
 
@@ -124,7 +124,7 @@ Same setup as the Skumpa project, with two environments:
 
 | Environment | Site | Database | Settings file on the server |
 | --- | --- | --- | --- |
-| `staging` | https://hcs.test.wijosolutions.se | `wijosolutions_se_db_hcs_staging` | `appsettings.Staging.json` |
+| `staging` | https://hcs.staging.wijosolutions.se | `wijosolutions_se_db_hcs_staging` | `appsettings.Staging.json` |
 | `production` | https://hcs.wijosolutions.se | `wijosolutions_se_db_hcs` | `appsettings.Production.json` |
 
 1. GitHub > repository **Settings > Environments**: create `staging` and `production`.
@@ -135,7 +135,7 @@ Same setup as the Skumpa project, with two environments:
    | --- | --- | --- |
    | Secret | `WEBDEPLOY_PASSWORD` | the Web Deploy / FTP password (one user for both sites) |
    | Variable | `APP_SITE_PRODUCTION` | `hcs.wijosolutions.se` |
-   | Variable | `APP_SITE_STAGING` | `hcs.test.wijosolutions.se` |
+   | Variable | `APP_SITE_STAGING` | `hcs.staging.wijosolutions.se` |
    | Secret | `DB_CONNECTION_PRODUCTION` | connection string to `wijosolutions_se_db_hcs`. When set, migrations run before each deploy |
    | Secret | `DB_CONNECTION_STAGING` | connection string to `wijosolutions_se_db_hcs_staging` |
 
@@ -154,11 +154,11 @@ self-contained win-x86 build with `ASPNETCORE_ENVIRONMENT` set to `Staging` or `
 it with Web Deploy. App-offline is on during the copy. Files that exist only on the server (the settings file,
 `App_Data`) are never replaced or deleted. Pushes to `main` do **not** deploy.
 
-**Staging setup** follows steps 1 to 5 for `hcs.test.wijosolutions.se`, with these differences:
+**Staging setup** follows steps 1 to 5 for `hcs.staging.wijosolutions.se`, with these differences:
 * Its settings file is named `appsettings.Staging.json` (same content as the example), uploaded to the staging folder.
 * Use **its own** encryption and lookup keys, so a leak of staging can't decrypt production data.
 * Fill it with test data, or an import of the Access file if you accept real personal data on staging.
-* Idura: add `https://hcs.test.wijosolutions.se/signin-bankid` as a second callback URL, or use a separate test application.
+* Idura: add `https://hcs.staging.wijosolutions.se/signin-bankid` as a second callback URL, or use a separate test application.
 
 If the deploy can't find a site, ask simply.com support what Web Deploy site name the subdomain has and put that in
 `APP_SITE_PRODUCTION` / `APP_SITE_STAGING`.

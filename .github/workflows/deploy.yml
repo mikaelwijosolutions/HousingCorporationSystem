@@ -1,6 +1,6 @@
 # Deploy to simply.com: database migrations, then the web app, to staging or production.
 #
-#   staging    = https://hcs.test.wijosolutions.se  (ASPNETCORE_ENVIRONMENT Staging,    db wijosolutions_se_db_hcs_staging)
+#   staging    = https://hcs.staging.wijosolutions.se  (ASPNETCORE_ENVIRONMENT Staging,    db wijosolutions_se_db_hcs_staging)
 #   production = https://hcs.wijosolutions.se       (ASPNETCORE_ENVIRONMENT Production, db wijosolutions_se_db_hcs)
 #
 # Start it either way:
@@ -19,7 +19,7 @@
 # Secrets / variables (Settings -> Secrets and variables -> Actions), named as in Skumpa:
 #   secret   WEBDEPLOY_PASSWORD        Web Deploy / FTP password for user wijosolutions.se (required)
 #   variable APP_SITE_PRODUCTION       hcs.wijosolutions.se       (required to publish the app)
-#   variable APP_SITE_STAGING          hcs.test.wijosolutions.se  (required to publish the app)
+#   variable APP_SITE_STAGING          hcs.staging.wijosolutions.se  (required to publish the app)
 #   secret   DB_CONNECTION_PRODUCTION  MySQL connection string; when set, migrations run first
 #   secret   DB_CONNECTION_STAGING     same for staging
 name: Deploy to simply.com
