@@ -33,7 +33,8 @@ public static class ExportEndpoints
                                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                     MemberRegister.FileName(DateTime.Now));
             })
-            .RequireAuthorization(Policies.Export);
+            // Excel export needs Rapporter (Mikael, 2026-12-10).
+            .RequireAuthorization(Policies.Reports);
     }
 
     /// <summary>Logger category for export audit lines.</summary>
