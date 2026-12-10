@@ -194,7 +194,7 @@ public class ChangeRequestTests
         var log = await check.MemberChanges.Where(c => c.MemberId == t.AnnaId).ToListAsync();
         Assert.Contains(log, c => c.Field == MemberChangeRequests.LogField && c.NewValue!.StartsWith("Skickad") && c.Actor == "Anna A");
         Assert.Contains(log, c => c.Field == MemberChangeRequests.LogField && c.NewValue!.StartsWith("Genomförd") && c.Actor == "admin@x.se");
-        Assert.Contains(log, c => c.Field == "Gatuadress" && c.NewValue == "Storgatan 1" && c.Actor == "admin@x.se");
+        Assert.Contains(log, c => c.Field == "Adress" && c.NewValue == "Storgatan 1" && c.Actor == "admin@x.se");
     }
 
     [Fact]
