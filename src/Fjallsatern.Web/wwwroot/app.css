@@ -531,3 +531,14 @@ img.fs-logo {
     max-width: 140px;
     object-fit: contain;
 }
+
+/* Clickable column headers that sort a simple table. */
+.fs-sort {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+    .fs-sort:hover {
+        text-decoration: underline;
+    }
