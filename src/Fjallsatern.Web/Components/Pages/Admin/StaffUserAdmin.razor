@@ -4,6 +4,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject SmtpEmailSender Mail
+@inject IDialogService Dialogs
 
 <PageTitle>Användare</PageTitle>
 
@@ -60,8 +61,8 @@
         <tr>
             <th>Användare</th>
             <th>Andelsägare</th>
-            @foreach (var p in Roles.Staff) { <th><MudTooltip Text="@p.Description">@p.Label</MudTooltip></th> }
-            <th></th>
+            @foreach (var p in Roles.Staff) { <th style="font-size:0.8rem;text-align:center;padding:4px"><MudTooltip Text="@p.Description">@p.Label</MudTooltip></th> }
+            <th style="padding:4px"></th>
         </tr>
     </thead>
     <tbody>
@@ -75,7 +76,7 @@
             {
                 var edit = edits[u.Id];
                 <tr>
-                    <td>
+                    <td style="word-break:break-all;min-width:160px">
                         @u.Email
                         @if (u.Locked) { <MudChip T="string" Size="Size.Small" Color="Color.Error">Spärrad</MudChip> }
                         @if (!u.HasPassword && u.Email.Contains('@')) { <MudChip T="string" Size="Size.Small" Color="Color.Info">Inbjuden</MudChip> }
@@ -104,15 +105,22 @@
                     </td>
                     @foreach (var p in Roles.Staff)
                     {
-                        <td><MudCheckBox T="bool" Dense="true" Value="edit.Contains(p.Role)" ValueChanged="v => Toggle(edit, p.Role, v)" /></td>
+                        <td style="text-align:center;padding:0"><MudCheckBox T="bool" Dense="true" Size="Size.Small" Value="edit.Contains(p.Role)" ValueChanged="v => Toggle(edit, p.Role, v)" /></td>
                     }
-                    <td style="white-space:nowrap">
-                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="edit.SetEquals(u.Roles)" OnClick="() => SaveRoles(u)">Spara</MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => ToggleLock(u)">@(u.Locked ? "Lås upp" : "Spärra")</MudButton>
-                        @if (u.Email.Contains('@'))
-                        {
-                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => Resend(u)">@(u.HasPassword ? "Skicka lösenordslänk" : "Skicka inbjudan igen")</MudButton>
-                        }
+                    <td style="white-space:nowrap;padding:0 4px">
+                        <MudTooltip Text="Spara behörigheter">
+                            <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" Color="Color.Primary"
+                                           Variant="@(edit.SetEquals(u.Roles) ? Variant.Text : Variant.Filled)"
+                                           Disabled="edit.SetEquals(u.Roles)" OnClick="() => SaveRoles(u)" />
+                        </MudTooltip>
+                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="Fler åtgärder">
+                            <MudMenuItem Icon="@(u.Locked ? Icons.Material.Filled.LockOpen : Icons.Material.Filled.Lock)" OnClick="() => ToggleLock(u)">@(u.Locked ? "Lås upp" : "Spärra")</MudMenuItem>
+                            @if (u.Email.Contains('@'))
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.Email" OnClick="() => Resend(u)">@(u.HasPassword ? "Skicka lösenordslänk" : "Skicka inbjudan igen")</MudMenuItem>
+                            }
+                            <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => Delete(u)">Ta bort användare</MudMenuItem>
+                        </MudMenu>
                     </td>
                 </tr>
             }
@@ -212,6 +220,16 @@
     private async Task SaveRoles(StaffUsers.StaffUser u)
     {
         Report(await Staff.SetRolesAsync(u.Id, edits[u.Id]), $"Behörigheterna för {u.Email} är sparade.");
+        await Load();
+    }
+
+    private async Task Delete(StaffUsers.StaffUser u)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Ta bort användare",
+            $"Ta bort inloggningen {u.Email}? Medlemsuppgifter och andelar påverkas inte, bara kontot tas bort. Det går inte att ångra.",
+            yesText: "Ta bort", cancelText: "Avbryt");
+        if (ok != true) return;
+        Report(await Staff.DeleteAsync(u.Id), $"{u.Email} är borttagen.");
         await Load();
     }
 
