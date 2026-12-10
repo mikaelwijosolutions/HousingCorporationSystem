@@ -153,3 +153,68 @@ public class BrandingTests
         Assert.Equal("img/lodjuret.webp", (await settings.GetAsync()).LogoUrl);
     }
 }
+
+public class ChangeRequestTests
+{
+    [Fact]
+    public async Task Member_changes_wait_for_an_administrator_and_are_logged()
+    {
+        using var t = new TestDb();
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            m.Actor = "Anna A";
+            var errors = await MemberChangeRequests.SubmitAsync(m,
+                new ContactDetails(null, " Storgatan 1 ", null, "anna@example.com", null, null), "Anna A");
+            Assert.Empty(errors);
+            Assert.Equal(ChangeRequestStatus.Pending, (await MemberChangeRequests.LatestOwnAsync(m))!.Status);
+            Assert.Equal(0, await MemberChangeRequests.CountPendingAsync(m));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => MemberChangeRequests.ListAsync(m, false));
+            // Nothing changed yet on the member.
+            Assert.Null((await m.Members.SingleAsync()).StreetAddress);
+            // Bertil can't see Anna's request.
+        }
+        await using (var b = await t.Factory.CreateAsync(DataScope.ForMember(t.BertilId)))
+            Assert.Empty(await b.MemberChangeRequests.ToListAsync());
+
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            db.Actor = "admin@x.se";
+            Assert.Equal(1, await MemberChangeRequests.CountPendingAsync(db));
+            var row = Assert.Single(await MemberChangeRequests.ListAsync(db, false));
+            var diff = ContactDetails.Diff(row.Current, ContactDetails.Of(row.Request));
+            Assert.Equal(["Gatuadress", "E-post"], diff.Select(d => d.Label));
+            Assert.Empty(await MemberChangeRequests.ApplyAsync(db, row.Request.Id, "admin@x.se"));
+            Assert.NotEmpty(await MemberChangeRequests.ApplyAsync(db, row.Request.Id, "admin@x.se")); // only once
+        }
+
+        await using var check = await t.Factory.CreateAsync(DataScope.Staff);
+        var anna = await check.Members.SingleAsync(x => x.Id == t.AnnaId);
+        Assert.Equal("Storgatan 1", anna.StreetAddress);
+        Assert.Equal("anna@example.com", anna.Email);
+        var log = await check.MemberChanges.Where(c => c.MemberId == t.AnnaId).ToListAsync();
+        Assert.Contains(log, c => c.Field == MemberChangeRequests.LogField && c.NewValue!.StartsWith("Skickad") && c.Actor == "Anna A");
+        Assert.Contains(log, c => c.Field == MemberChangeRequests.LogField && c.NewValue!.StartsWith("Genomförd") && c.Actor == "admin@x.se");
+        Assert.Contains(log, c => c.Field == "Adress" && c.NewValue == "Storgatan 1" && c.Actor == "admin@x.se");
+    }
+
+    [Fact]
+    public async Task Rejected_request_keeps_the_member_and_shows_the_reason()
+    {
+        using var t = new TestDb();
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            Assert.NotEmpty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails(null, null, null, null, null, null), "Anna A"));
+            Assert.Empty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails(null, null, null, null, "0684-1", null), "Anna A"));
+        }
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            var id = Assert.Single(await MemberChangeRequests.ListAsync(db, false)).Request.Id;
+            Assert.Empty(await MemberChangeRequests.RejectAsync(db, id, "Fel nummer", "admin@x.se"));
+            Assert.Null((await db.Members.SingleAsync(x => x.Id == t.AnnaId)).Phone);
+        }
+        await using var own = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        var latest = await MemberChangeRequests.LatestOwnAsync(own);
+        Assert.Equal(ChangeRequestStatus.Rejected, latest!.Status);
+        Assert.Equal("Fel nummer", latest.DecisionNote);
+    }
+}

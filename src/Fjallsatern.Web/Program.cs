@@ -42,7 +42,7 @@ builder.Services.AddScoped<MarketNotifier>();
 // Systeminställningar (prices, notification addresses). "Stay" in appsettings only gives the defaults.
 builder.Services.AddSingleton(sp => new SystemSettings(sp.GetRequiredService<IDbContextFactory<AppDbContext>>(),
     config.GetSection("Stay").Get<SettingsValues>() ?? new SettingsValues()));
-builder.Services.AddSingleton<ArrivalInboxSignal>();
+builder.Services.AddSingleton<AdminInboxSignal>();
 builder.Services.AddScoped<ArrivalNotifier>();
 builder.Services.AddScoped<StaffUsers>();
 
