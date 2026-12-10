@@ -90,6 +90,52 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ArrivalNotice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<int>("ShareId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareWeekId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int?>("UpdatedByMemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShareId");
+
+                    b.HasIndex("UpdatedByMemberId");
+
+                    b.HasIndex("ShareWeekId", "Year")
+                        .IsUnique();
+
+                    b.HasIndex("Year", "ShareId");
+
+                    b.ToTable("ArrivalNotices", (string)null);
+                });
+
             modelBuilder.Entity("Fjallsatern.Core.Domain.Contact", b =>
                 {
                     b.Property<int>("Id")
@@ -555,6 +601,28 @@ namespace Fjallsatern.Core.Data.Migrations
                         .WithMany()
                         .HasForeignKey("MemberId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ArrivalNotice", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.Share", null)
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.ShareWeek", "ShareWeek")
+                        .WithMany()
+                        .HasForeignKey("ShareWeekId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.Member", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByMemberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ShareWeek");
                 });
 
             modelBuilder.Entity("Fjallsatern.Core.Domain.Invoice", b =>

@@ -83,6 +83,8 @@ The CSV files contain personal data. Delete them after the import and never comm
 * MySQL access uses Oracle's `MySql.EntityFrameworkCore` 10, because Pomelo has no EF Core 10 release.
   It doesn't support column collations, JSON columns or reading `DateOnly`, so the code works around each one,
   and Identity passkeys are turned off.
-* `Ägarkategori` meanings (10, 11, 12, 22) were inferred from the Access queries and still need confirming.
+* `Ägarkategori` meanings come from the field description in Access: 10 = städvecka, 11 = huvudägare, 12 = medägare, 22 = BRFFS.
+* Arrival answers ("Veckans gäster", Mina sidor) are new and use ISO week numbers (Monday to Sunday). One answer per
+  house-week and year, shared by all owners of the share. Some years have a week 53, which no share owns.
 * Invoices are one row per ownership and year, replacing the Access `Betalt`/`Avgift 1-3` flags that were reset every year.
 * Still to port: the printed reports (invoices, reminders, labels, member lists) as PDFs, ownership transfers, and the Visma export.
