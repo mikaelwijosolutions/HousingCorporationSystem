@@ -524,3 +524,10 @@ h1:focus {
     line-height: 1.4rem;
     text-align: center;
 }
+
+/* Logo from Systeminställningar: any aspect ratio, kept to the height given on the img. */
+img.fs-logo {
+    width: auto;
+    max-width: 140px;
+    object-fit: contain;
+}

@@ -121,3 +121,35 @@ public class SettingsInboxLogTests
         Assert.Empty(await member.MemberChanges.ToListAsync());
     }
 }
+
+public class BrandingTests
+{
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+
+    [Fact]
+    public async Task Association_details_save_and_logo_upload_accepts_only_images()
+    {
+        using var t = new TestDb();
+        var settings = new SystemSettings(t.Raw, new SettingsValues());
+        var s = await settings.GetAsync();
+        Assert.Equal("Brf Fjällsätern · Tänndalen", s.NameAndPlace());
+        Assert.Equal("img/lodjuret.webp", s.LogoUrl);
+        Assert.Null(s.FaviconUrl);
+
+        Assert.Empty(await settings.SaveAsync(s with { AssociationName = "Brf Test", Place = "", Phone = "0684-123 45" }, "admin@x.se"));
+        Assert.Contains(await settings.SaveAsync(s with { Website = "fjallsatern.se" }, null), e => e.Contains("Webbplatsen"));
+        s = await settings.GetAsync();
+        Assert.Equal("Brf Test", s.NameAndPlace());
+        Assert.Equal("0684-123 45", s.Phone);
+
+        Assert.NotNull(await settings.SaveFileAsync(SystemSettings.LogoKey, "<html><script>"u8.ToArray(), null));
+        Assert.NotNull(await settings.SaveFileAsync("other", Png, null));
+        Assert.Null(await settings.SaveFileAsync(SystemSettings.LogoKey, Png, "admin@x.se"));
+        s = await settings.GetAsync();
+        Assert.StartsWith("branding/logo?v=", s.LogoUrl);
+        Assert.Equal("image/png", (await settings.GetFileAsync(SystemSettings.LogoKey))!.ContentType);
+
+        await settings.RemoveFileAsync(SystemSettings.LogoKey);
+        Assert.Equal("img/lodjuret.webp", (await settings.GetAsync()).LogoUrl);
+    }
+}

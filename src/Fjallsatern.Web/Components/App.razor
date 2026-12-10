@@ -1,3 +1,4 @@
+@inject Fjallsatern.Core.Services.SystemSettings Settings
 <!DOCTYPE html>
 <html lang="sv">
 
@@ -11,10 +12,18 @@
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Fjallsatern.Web.styles.css"]" />
     <ImportMap />
-    <link rel="icon" href="favicon.ico" sizes="any" />
-    <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    @if (faviconUrl is not null)
+    {
+        <link rel="icon" href="@faviconUrl" />
+        <link rel="apple-touch-icon" href="@faviconUrl" />
+    }
+    else
+    {
+        <link rel="icon" href="favicon.ico" sizes="any" />
+        <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+        <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    }
     <meta name="theme-color" content="#1F4D3F" />
     <link rel="preload" href="fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin />
     <HeadOutlet @rendermode="PageRenderMode" />
@@ -33,6 +42,15 @@
 @code {
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
+
+    private string? faviconUrl;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The tab icon uploaded in Systeminställningar, if any.
+        try { faviconUrl = (await Settings.GetAsync()).FaviconUrl; }
+        catch (Exception) { faviconUrl = null; }
+    }
 
     // Identity pages need a real HTTP request (cookies), so they render statically;
     // everything else runs as interactive server components.

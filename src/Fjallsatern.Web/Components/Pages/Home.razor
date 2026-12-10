@@ -1,11 +1,12 @@
 @page "/"
+@inject SystemSettings Settings
 
-<PageTitle>Fjällsätern</PageTitle>
+<PageTitle>@site.ShortName</PageTitle>
 
 <section class="fs-hero">
     <div class="fs-hero-text">
-        <p class="fs-hero-eyebrow">Brf Fjällsätern · Tänndalen</p>
-        <h1 class="fs-hero-title">Välkommen till Fjällsätern</h1>
+        <p class="fs-hero-eyebrow">@site.NameAndPlace()</p>
+        <h1 class="fs-hero-title">Välkommen till @site.ShortName</h1>
         <p class="fs-hero-lead">Stugbyn 800 meter över havet i Sveriges sydligaste högfjällsområde.</p>
         <AuthorizeView>
             <Authorized>
@@ -83,6 +84,14 @@
 </MudPaper>
 
 @code {
+    private SettingsValues site = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        site = Settings.Current;
+        try { site = await Settings.GetAsync(); } catch (Exception) { }
+    }
+
     private static readonly (string Title, string Href, string Icon, string Text)[] stayShortcuts =
     [
         ("Ankomstanmälan", "ankomstanmalan", Icons.Material.Outlined.HowToReg,
