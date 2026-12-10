@@ -241,6 +241,21 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         return result;
     }
 
+    /// <summary>Deletes a login. The member data it may be linked to is kept.</summary>
+    public async Task<IdentityResult> DeleteAsync(string userId)
+    {
+        var me = await RequireSystemAdminAsync();
+        await using var scope = scopes.CreateAsyncScope();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await um.FindByIdAsync(userId) ?? throw new InvalidOperationException("Användaren finns inte.");
+        if (user.Id == await CurrentUserIdAsync()) return Fail("Du kan inte ta bort dig själv.");
+        if (await um.IsInRoleAsync(user, Roles.SystemAdmin) && (await um.GetUsersInRoleAsync(Roles.SystemAdmin)).Count <= 1)
+            return Fail("Det måste finnas minst en Systemadmin.");
+        var result = await um.DeleteAsync(user);
+        logger.LogInformation("Audit: {Admin} deleted user {User} (member {MemberId})", me, user.Email ?? user.UserName, user.MemberId);
+        return result;
+    }
+
     public async Task<IdentityResult> SetLockedAsync(string userId, bool locked)
     {
         var me = await RequireSystemAdminAsync();
