@@ -47,7 +47,9 @@
                 <MudLink OnClick="() => Go(Vecka, context.Item.House)">@context.Item.House</MudLink>
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.SearchCode" Title="Andel" />
+        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode">
+            <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.ShareId}")">@context.Item.SearchCode</MudLink></CellTemplate>
+        </TemplateColumn>
         <TemplateColumn Title="Ägare" Sortable="false">
             <CellTemplate>
                 @foreach (var o in context.Item.Owners)

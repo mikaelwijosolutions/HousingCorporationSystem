@@ -671,6 +671,109 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.ToTable("Shares", (string)null);
                 });
 
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ShareInterest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("AcceptedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("AgreedPriceText")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<DateTime?>("BuyerConfirmedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("ListingId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int?>("OfferedShareId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PriceText")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<DateTime?>("SellerConfirmedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListingId");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("OfferedShareId");
+
+                    b.ToTable("ShareInterests", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ShareListing", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("Price")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("PriceText")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<int>("SellerMemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SellerMemberId");
+
+                    b.HasIndex("ShareId");
+
+                    b.HasIndex("Status", "Kind");
+
+                    b.ToTable("ShareListings", (string)null);
+                });
+
             modelBuilder.Entity("Fjallsatern.Core.Domain.ShareWeek", b =>
                 {
                     b.Property<int>("Id")
@@ -931,6 +1034,51 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Navigation("Share");
                 });
 
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ShareInterest", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.ShareListing", "Listing")
+                        .WithMany("Interests")
+                        .HasForeignKey("ListingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.Share", "OfferedShare")
+                        .WithMany()
+                        .HasForeignKey("OfferedShareId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Listing");
+
+                    b.Navigation("Member");
+
+                    b.Navigation("OfferedShare");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ShareListing", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.Member", "Seller")
+                        .WithMany()
+                        .HasForeignKey("SellerMemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.Share", "Share")
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Seller");
+
+                    b.Navigation("Share");
+                });
+
             modelBuilder.Entity("Fjallsatern.Core.Domain.ShareWeek", b =>
                 {
                     b.HasOne("Fjallsatern.Core.Domain.Share", "Share")
@@ -1016,6 +1164,11 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Navigation("Ownerships");
 
                     b.Navigation("Weeks");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.ShareListing", b =>
+                {
+                    b.Navigation("Interests");
                 });
 #pragma warning restore 612, 618
         }

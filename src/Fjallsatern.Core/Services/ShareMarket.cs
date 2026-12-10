@@ -1,0 +1,395 @@
+using Fjallsatern.Core.Data;
+using Fjallsatern.Core.Domain;
+using Fjallsatern.Core.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fjallsatern.Core.Services;
+
+/// <summary>Result of a marketplace action: the reasons (in Swedish) nothing was saved, and what happened.</summary>
+public sealed record MarketResult(IReadOnlyList<string> Errors, MarketEvent? Event = null)
+{
+    public bool Succeeded => Errors.Count == 0;
+    public static MarketResult Fail(params string[] errors) => new(errors);
+    public static readonly MarketResult Ok = new([]);
+}
+
+public enum MarketEventKind { InterestRegistered, InterestAccepted, InterestDeclined, InterestWithdrawn, DealCancelled, Confirmed, Completed, ListingWithdrawn }
+
+/// <summary>Something the other party may want to be told about (by e-mail): who to tell and about which listing.</summary>
+public sealed record MarketEvent(MarketEventKind Kind, int ListingId, IReadOnlyList<int> NotifyMemberIds);
+
+/// <summary>A share as members see it in the marketplace.</summary>
+public sealed record MarketShare(int ShareId, string SearchCode, int House, IReadOnlyList<int> Weeks, decimal SharePercent, int WeekCount)
+{
+    public string WeeksText => string.Join(", ", Weeks);
+    public string Label => $"Stuga {House}, v. {WeeksText}";
+}
+
+/// <summary>Contact details shown to the other party once an interest is accepted.</summary>
+public sealed record MarketContact(string Name, string? Email, string? Phone);
+
+public sealed record MarketInterestView(int Id, int MemberId, string MemberName, MarketShare? OfferedShare, string? PriceText,
+    string? Message, string? AgreedPriceText, InterestStatus Status, DateTime CreatedAtUtc,
+    bool BuyerConfirmed, bool SellerConfirmed, MarketContact? Contact);
+
+public sealed record MarketListingView(int Id, ListingKind Kind, MarketShare Share, string? PriceText, string? Description,
+    ListingStatus Status, DateTime CreatedAtUtc, bool IsMine, MarketInterestView? MyInterest,
+    IReadOnlyList<MarketInterestView> Interests, MarketContact? SellerContact);
+
+/// <summary>
+/// The marketplace where members put their share up for sale or swap, register interest in others' shares, and
+/// close the deal. The owner accepts one interest; the share is transferred only when both parties have
+/// confirmed that the deal is done (the money has changed hands), through <see cref="ShareTransfers"/>.
+/// Every method takes the acting member and checks their rights itself; the work runs in a staff context
+/// because the transfer touches both members' ownerships.
+/// </summary>
+public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protector)
+{
+    public const string RecordedBy = "Marknadsplatsen";
+
+    private static readonly InterestStatus[] Active = [InterestStatus.Pending, InterestStatus.Accepted];
+    private static readonly ListingStatus[] Live = [ListingStatus.Open, ListingStatus.Reserved];
+
+    private Task<AppDbContext> OpenAsync(CancellationToken ct) => factory.CreateAsync(DataScope.Staff, ct);
+
+    /// <summary>The shares the member is huvudägare of, which they may list or offer in a swap.</summary>
+    public async Task<List<MarketShare>> OwnSharesAsync(int memberId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var ids = await db.Ownerships.Where(o => o.MemberId == memberId && o.Category == OwnerCategory.Invoiced && o.ShareId != null)
+            .Select(o => o.ShareId!.Value).Distinct().ToListAsync(ct);
+        return await SharesAsync(db, ids, ct);
+    }
+
+    /// <summary>Everything listed for sale or swap that is still open or reserved, as the member sees it.</summary>
+    public async Task<List<MarketListingView>> ListingsAsync(int memberId, ListingKind? kind = null, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var q = db.ShareListings.AsNoTracking().Where(l => Live.Contains(l.Status));
+        if (kind is ListingKind k) q = q.Where(l => l.Kind == k);
+        var listings = await q.Include(l => l.Interests).OrderByDescending(l => l.CreatedAtUtc).ToListAsync(ct);
+        return await ViewsAsync(db, memberId, listings, ct);
+    }
+
+    /// <summary>The member's own listings (all statuses, newest first) and the listings they are interested in.</summary>
+    public async Task<(List<MarketListingView> Mine, List<MarketListingView> Interested)> MineAsync(int memberId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var listings = await db.ShareListings.AsNoTracking()
+            .Where(l => l.SellerMemberId == memberId || l.Interests.Any(i => i.MemberId == memberId))
+            .Include(l => l.Interests)
+            .OrderByDescending(l => l.CreatedAtUtc).ToListAsync(ct);
+        var views = await ViewsAsync(db, memberId, listings, ct);
+        return (views.Where(v => v.IsMine).ToList(), views.Where(v => !v.IsMine).ToList());
+    }
+
+    /// <summary>Live listings per share, for the admin pages.</summary>
+    public static async Task<Dictionary<int, ShareListing>> LiveByShareAsync(AppDbContext db, CancellationToken ct = default) =>
+        (await db.ShareListings.AsNoTracking().Where(l => Live.Contains(l.Status)).ToListAsync(ct))
+        .GroupBy(l => l.ShareId).ToDictionary(g => g.Key, g => g.First());
+
+    public async Task<MarketResult> CreateListingAsync(int memberId, int shareId, ListingKind kind, string? priceText, string? description,
+                                                       CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        Check(errors, "Pris", priceText, 60);
+        Check(errors, "Beskrivning", description, 1000);
+        if (errors.Count > 0) return new(errors);
+        await using var db = await OpenAsync(ct);
+        if (!await IsMainOwnerAsync(db, memberId, shareId, ct))
+            return MarketResult.Fail("Bara huvudägaren kan lägga ut andelen.");
+        if (await db.ShareListings.AnyAsync(l => l.ShareId == shareId && Live.Contains(l.Status), ct))
+            return MarketResult.Fail("Andelen är redan utlagd. Dra tillbaka den först om du vill ändra den.");
+        var price = Clean(priceText);
+        db.ShareListings.Add(new ShareListing
+        {
+            Kind = kind, ShareId = shareId, SellerMemberId = memberId,
+            PriceText = price, Price = ShareTransfers.ParsePrice(price), Description = Clean(description),
+            Status = ListingStatus.Open, CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        return MarketResult.Ok;
+    }
+
+    /// <summary>Changes price and description while the listing is open.</summary>
+    public async Task<MarketResult> UpdateListingAsync(int memberId, int listingId, string? priceText, string? description, CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        Check(errors, "Pris", priceText, 60);
+        Check(errors, "Beskrivning", description, 1000);
+        if (errors.Count > 0) return new(errors);
+        await using var db = await OpenAsync(ct);
+        var l = await db.ShareListings.SingleOrDefaultAsync(x => x.Id == listingId, ct);
+        if (l is null || l.SellerMemberId != memberId) return MarketResult.Fail("Annonsen finns inte.");
+        if (l.Status != ListingStatus.Open) return MarketResult.Fail("Annonsen kan bara ändras medan den är utlagd och ingen affär pågår.");
+        l.PriceText = Clean(priceText);
+        l.Price = ShareTransfers.ParsePrice(l.PriceText);
+        l.Description = Clean(description);
+        await db.SaveChangesAsync(ct);
+        return MarketResult.Ok;
+    }
+
+    public async Task<MarketResult> WithdrawListingAsync(int memberId, int listingId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var l = await db.ShareListings.Include(x => x.Interests).SingleOrDefaultAsync(x => x.Id == listingId, ct);
+        if (l is null || l.SellerMemberId != memberId) return MarketResult.Fail("Annonsen finns inte.");
+        if (!Live.Contains(l.Status)) return MarketResult.Fail("Annonsen är redan avslutad.");
+        var notify = CloseListing(l, ListingStatus.Withdrawn);
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.ListingWithdrawn, l.Id, notify));
+    }
+
+    public async Task<MarketResult> RegisterInterestAsync(int memberId, int listingId, int? offeredShareId, string? priceText, string? message,
+                                                          CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        Check(errors, "Pris", priceText, 60);
+        Check(errors, "Meddelande", message, 1000);
+        if (errors.Count > 0) return new(errors);
+        await using var db = await OpenAsync(ct);
+        var l = await db.ShareListings.Include(x => x.Interests).SingleOrDefaultAsync(x => x.Id == listingId, ct);
+        if (l is null || !Live.Contains(l.Status)) return MarketResult.Fail("Annonsen finns inte längre.");
+        if (l.Status != ListingStatus.Open) return MarketResult.Fail("Andelen är reserverad för en annan affär just nu.");
+        if (l.SellerMemberId == memberId || await db.Ownerships.AnyAsync(o => o.ShareId == l.ShareId && o.MemberId == memberId, ct))
+            return MarketResult.Fail("Du äger redan andelen.");
+        if (!await db.Members.AnyAsync(m => m.Id == memberId, ct)) return MarketResult.Fail("Du är inte registrerad som medlem.");
+        if (l.Interests.Any(i => i.MemberId == memberId && Active.Contains(i.Status)))
+            return MarketResult.Fail("Du har redan anmält intresse för andelen.");
+        if (l.Kind == ListingKind.Swap)
+        {
+            if (offeredShareId is not int offered) return MarketResult.Fail("Välj vilken av dina andelar du vill byta med.");
+            if (!await IsMainOwnerAsync(db, memberId, offered, ct)) return MarketResult.Fail("Du kan bara byta med en andel där du är huvudägare.");
+        }
+        else offeredShareId = null;
+
+        db.ShareInterests.Add(new ShareInterest
+        {
+            ListingId = l.Id, MemberId = memberId, OfferedShareId = offeredShareId,
+            PriceText = Clean(priceText), Message = Clean(message),
+            Status = InterestStatus.Pending, CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.InterestRegistered, l.Id, [l.SellerMemberId]));
+    }
+
+    /// <summary>The member withdraws their own interest (also after it was accepted, which reopens the listing).</summary>
+    public async Task<MarketResult> WithdrawInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.MemberId != memberId) return MarketResult.Fail("Intresseanmälan finns inte.");
+        if (!Active.Contains(i.Status)) return MarketResult.Fail("Intresseanmälan är redan avslutad.");
+        var wasAccepted = i.Status == InterestStatus.Accepted;
+        Close(i, InterestStatus.Withdrawn);
+        if (wasAccepted) i.Listing!.Status = ListingStatus.Open;
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.InterestWithdrawn, i.ListingId, [i.Listing!.SellerMemberId]));
+    }
+
+    public async Task<MarketResult> DeclineInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.Listing!.SellerMemberId != memberId) return MarketResult.Fail("Intresseanmälan finns inte.");
+        if (i.Status != InterestStatus.Pending) return MarketResult.Fail("Bara en ny intresseanmälan kan avböjas. Avbryt affären i stället.");
+        Close(i, InterestStatus.Declined);
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.InterestDeclined, i.ListingId, [i.MemberId]));
+    }
+
+    /// <summary>The owner accepts an interest: the listing is reserved and both see each other's contact details.</summary>
+    public async Task<MarketResult> AcceptInterestAsync(int memberId, int interestId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.Listing!.SellerMemberId != memberId) return MarketResult.Fail("Intresseanmälan finns inte.");
+        if (i.Status != InterestStatus.Pending) return MarketResult.Fail("Intresseanmälan är inte längre aktuell.");
+        if (i.Listing.Status != ListingStatus.Open) return MarketResult.Fail("Du har redan accepterat en annan intresseanmälan. Avbryt den affären först.");
+        if (i.OfferedShareId is int offered && !await IsMainOwnerAsync(db, i.MemberId, offered, ct))
+            return MarketResult.Fail("Den som vill byta är inte längre huvudägare till andelen hen erbjuder.");
+        i.Status = InterestStatus.Accepted;
+        i.AcceptedAtUtc = DateTime.UtcNow;
+        i.AgreedPriceText = i.PriceText ?? i.Listing.PriceText;
+        i.BuyerConfirmedAtUtc = null;
+        i.SellerConfirmedAtUtc = null;
+        i.Listing.Status = ListingStatus.Reserved;
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.InterestAccepted, i.ListingId, [i.MemberId]));
+    }
+
+    /// <summary>The owner cancels an accepted deal before it is completed; the listing opens again.</summary>
+    public async Task<MarketResult> CancelDealAsync(int memberId, int interestId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.Listing!.SellerMemberId != memberId) return MarketResult.Fail("Affären finns inte.");
+        if (i.Status != InterestStatus.Accepted) return MarketResult.Fail("Det finns ingen pågående affär att avbryta.");
+        Close(i, InterestStatus.Cancelled);
+        i.Listing.Status = ListingStatus.Open;
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.DealCancelled, i.ListingId, [i.MemberId]));
+    }
+
+    /// <summary>
+    /// One party confirms that the deal is done (paid, or received the payment). When both have confirmed, the share
+    /// (and in a swap the offered share the other way) is transferred, with today as tillträdesdag.
+    /// </summary>
+    public async Task<MarketResult> ConfirmAsync(int memberId, int interestId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).ThenInclude(l => l!.Interests)
+            .SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || (i.MemberId != memberId && i.Listing!.SellerMemberId != memberId)) return MarketResult.Fail("Affären finns inte.");
+        if (i.Status != InterestStatus.Accepted) return MarketResult.Fail("Affären är inte accepterad av ägaren.");
+        var listing = i.Listing!;
+        var now = DateTime.UtcNow;
+        if (i.MemberId == memberId) i.BuyerConfirmedAtUtc ??= now;
+        else i.SellerConfirmedAtUtc ??= now;
+
+        if (i.BuyerConfirmedAtUtc is null || i.SellerConfirmedAtUtc is null)
+        {
+            await db.SaveChangesAsync(ct);
+            var other = i.MemberId == memberId ? listing.SellerMemberId : i.MemberId;
+            return new([], new(MarketEventKind.Confirmed, listing.Id, [other]));
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var main = await TransferWholeShareAsync(db, listing.ShareId, listing.SellerMemberId, i.MemberId, today, i.AgreedPriceText,
+            listing.Kind == ListingKind.Swap && i.OfferedShareId is int o1 ? $"Byte mot andel {await CodeAsync(db, o1, ct)} via marknadsplatsen" : "Köpt via marknadsplatsen",
+            markFormer: listing.Kind == ListingKind.Sale, ct);
+        if (!main.Succeeded) return new(main.Errors);
+        if (listing.Kind == ListingKind.Swap && i.OfferedShareId is int offered)
+        {
+            var back = await TransferWholeShareAsync(db, offered, i.MemberId, listing.SellerMemberId, today, i.AgreedPriceText,
+                $"Byte mot andel {await CodeAsync(db, listing.ShareId, ct)} via marknadsplatsen", markFormer: false, ct);
+            if (!back.Succeeded) return new(back.Errors);
+        }
+
+        i.Status = InterestStatus.Completed;
+        i.ClosedAtUtc = now;
+        listing.Status = ListingStatus.Completed;
+        listing.ClosedAtUtc = now;
+        var notify = new List<int> { i.MemberId, listing.SellerMemberId };
+        foreach (var other in listing.Interests.Where(x => x != i && Active.Contains(x.Status)))
+        {
+            Close(other, InterestStatus.Cancelled);
+            notify.Add(other.MemberId);
+        }
+        // The shares changed hands: close any other listing of them, and interests that offered them.
+        var moved = new List<int> { listing.ShareId };
+        if (i.OfferedShareId is int os) moved.Add(os);
+        foreach (var l in await db.ShareListings.Include(x => x.Interests)
+                     .Where(x => x.Id != listing.Id && moved.Contains(x.ShareId) && Live.Contains(x.Status)).ToListAsync(ct))
+            notify.AddRange(CloseListing(l, ListingStatus.Withdrawn));
+        foreach (var x in await db.ShareInterests
+                     .Where(x => x.Id != i.Id && x.OfferedShareId != null && moved.Contains(x.OfferedShareId.Value) && Active.Contains(x.Status))
+                     .Include(x => x.Listing).ToListAsync(ct))
+        {
+            if (x.Status == InterestStatus.Accepted) x.Listing!.Status = ListingStatus.Open;
+            Close(x, InterestStatus.Cancelled);
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new([], new(MarketEventKind.Completed, listing.Id, notify.Distinct().ToList()));
+    }
+
+    private async Task<ShareTransferResult> TransferWholeShareAsync(AppDbContext db, int shareId, int sellerId, int buyerId, DateOnly date,
+        string? price, string note, bool markFormer, CancellationToken ct)
+    {
+        if (!await IsMainOwnerAsync(db, sellerId, shareId, ct))
+            return ShareTransferResult.Fail("Säljaren är inte längre huvudägare till andelen. Kontakta föreningen.");
+        // The whole share changes hands: the huvudägare and the co-owners leave. Städvecka rows (10) stay.
+        var leaving = await db.Ownerships
+            .Where(o => o.ShareId == shareId && o.Category != OwnerCategory.Excluded && o.MemberId != buyerId)
+            .Select(o => o.MemberId).Distinct().ToListAsync(ct);
+        return await ShareTransfers.TransferAsync(db, protector, new ShareTransferRequest
+        {
+            ShareId = shareId,
+            LeavingMemberIds = [.. leaving],
+            BuyerMemberId = buyerId,
+            TransferredOn = date,
+            PriceText = price,
+            Note = note.Length > 200 ? note[..200] : note,
+            BuyerCategory = OwnerCategory.Invoiced,
+            MarkFormerWhenNoShares = markFormer,
+        }, RecordedBy, ct);
+    }
+
+    private static List<int> CloseListing(ShareListing l, ListingStatus status)
+    {
+        var notify = new List<int>();
+        l.Status = status;
+        l.ClosedAtUtc = DateTime.UtcNow;
+        foreach (var i in l.Interests.Where(x => Active.Contains(x.Status)))
+        {
+            Close(i, InterestStatus.Cancelled);
+            notify.Add(i.MemberId);
+        }
+        return notify;
+    }
+
+    private static void Close(ShareInterest i, InterestStatus status)
+    {
+        i.Status = status;
+        i.ClosedAtUtc = DateTime.UtcNow;
+    }
+
+    private static Task<bool> IsMainOwnerAsync(AppDbContext db, int memberId, int shareId, CancellationToken ct) =>
+        db.Ownerships.AnyAsync(o => o.ShareId == shareId && o.MemberId == memberId && o.Category == OwnerCategory.Invoiced, ct);
+
+    private static async Task<string> CodeAsync(AppDbContext db, int shareId, CancellationToken ct) =>
+        await db.Shares.Where(s => s.Id == shareId).Select(s => s.SearchCode).SingleOrDefaultAsync(ct) ?? shareId.ToString();
+
+    private static async Task<List<MarketShare>> SharesAsync(AppDbContext db, IEnumerable<int> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        return (await db.Shares.AsNoTracking().Where(s => list.Contains(s.Id)).Include(s => s.Weeks).ToListAsync(ct))
+            .Select(s => new MarketShare(s.Id, s.SearchCode, s.House, s.Weeks.Select(w => w.WeekNumber).Order().ToList(), s.SharePercent, s.WeekCount))
+            .OrderBy(s => s.House).ThenBy(s => s.Weeks.FirstOrDefault())
+            .ToList();
+    }
+
+    private static async Task<List<MarketListingView>> ViewsAsync(AppDbContext db, int memberId, List<ShareListing> listings, CancellationToken ct)
+    {
+        var shareIds = listings.Select(l => l.ShareId).Concat(listings.SelectMany(l => l.Interests).Where(i => i.OfferedShareId != null)
+            .Select(i => i.OfferedShareId!.Value));
+        var shares = (await SharesAsync(db, shareIds, ct)).ToDictionary(s => s.ShareId);
+        var memberIds = listings.Select(l => l.SellerMemberId).Concat(listings.SelectMany(l => l.Interests).Select(i => i.MemberId)).Distinct().ToList();
+        var members = await db.Members.AsNoTracking().Where(m => memberIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.FirstName, m.LastName, m.Email, m.MobilePhone, m.Phone })
+            .ToDictionaryAsync(m => m.Id, ct);
+        string Name(int id) => members.TryGetValue(id, out var m) ? $"{m.FirstName} {m.LastName}".Trim() : "";
+        MarketContact Contact(int id) => members.TryGetValue(id, out var m)
+            ? new MarketContact($"{m.FirstName} {m.LastName}".Trim(), m.Email, m.MobilePhone ?? m.Phone) : new MarketContact("", null, null);
+
+        MarketInterestView View(ShareInterest i, bool showContact) => new(i.Id, i.MemberId, Name(i.MemberId),
+            i.OfferedShareId is int o && shares.TryGetValue(o, out var os) ? os : null, i.PriceText, i.Message, i.AgreedPriceText, i.Status,
+            i.CreatedAtUtc, i.BuyerConfirmedAtUtc != null, i.SellerConfirmedAtUtc != null,
+            showContact && i.Status is InterestStatus.Accepted or InterestStatus.Completed ? Contact(i.MemberId) : null);
+
+        var result = new List<MarketListingView>();
+        foreach (var l in listings)
+        {
+            if (!shares.TryGetValue(l.ShareId, out var share)) continue;
+            var mine = l.SellerMemberId == memberId;
+            var my = l.Interests.Where(i => i.MemberId == memberId).OrderByDescending(i => i.Id).FirstOrDefault();
+            var dealWithMe = my?.Status is InterestStatus.Accepted or InterestStatus.Completed;
+            result.Add(new MarketListingView(l.Id, l.Kind, share, l.PriceText, l.Description, l.Status, l.CreatedAtUtc, mine,
+                my is null ? null : View(my, false),
+                // Only the owner sees who else is interested.
+                mine ? l.Interests.OrderBy(i => i.Status == InterestStatus.Accepted ? 0 : i.Status == InterestStatus.Pending ? 1 : 2)
+                           .ThenBy(i => i.CreatedAtUtc).Select(i => View(i, true)).ToList() : [],
+                dealWithMe ? Contact(l.SellerMemberId) : null));
+        }
+        return result;
+    }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static void Check(List<string> errors, string label, string? value, int max)
+    {
+        if (value is not null && value.Trim().Length > max) errors.Add($"{label} får vara högst {max} tecken.");
+    }
+}

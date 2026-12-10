@@ -22,6 +22,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Week> Weeks => Set<Week>();
     public DbSet<Ownership> Ownerships => Set<Ownership>();
     public DbSet<OwnershipTransfer> OwnershipTransfers => Set<OwnershipTransfer>();
+    public DbSet<ShareListing> ShareListings => Set<ShareListing>();
+    public DbSet<ShareInterest> ShareInterests => Set<ShareInterest>();
     public DbSet<FeeYear> FeeYears => Set<FeeYear>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<Contact> Contacts => Set<Contact>();
@@ -132,6 +134,33 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(t => t.Note).HasMaxLength(200);
             e.Property(t => t.RecordedBy).HasMaxLength(256);
             e.HasQueryFilter(t => ScopeIsStaff);
+        });
+
+        b.Entity<ShareListing>(e =>
+        {
+            e.ToTable("ShareListings");
+            e.HasOne(l => l.Share).WithMany().HasForeignKey(l => l.ShareId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(l => l.Seller).WithMany().HasForeignKey(l => l.SellerMemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(l => new { l.Status, l.Kind });
+            e.Property(l => l.PriceText).HasMaxLength(60);
+            e.Property(l => l.Price).HasPrecision(12, 2);
+            e.Property(l => l.Description).HasMaxLength(1000);
+            // Every member may see what is for sale; who sells is only shown once an interest is accepted.
+            e.HasQueryFilter(l => ScopeIsStaff || ScopeMemberId != null);
+        });
+
+        b.Entity<ShareInterest>(e =>
+        {
+            e.ToTable("ShareInterests");
+            e.HasOne(i => i.Listing).WithMany(l => l.Interests).HasForeignKey(i => i.ListingId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(i => i.Member).WithMany().HasForeignKey(i => i.MemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(i => i.OfferedShare).WithMany().HasForeignKey(i => i.OfferedShareId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(i => i.PriceText).HasMaxLength(60);
+            e.Property(i => i.AgreedPriceText).HasMaxLength(60);
+            e.Property(i => i.Message).HasMaxLength(1000);
+            // The member who registered it and the owner of the listing.
+            e.HasQueryFilter(i => ScopeIsStaff || i.MemberId == ScopeMemberId
+                || Set<ShareListing>().Any(l => l.Id == i.ListingId && l.SellerMemberId == ScopeMemberId));
         });
 
         b.Entity<FeeYear>(e =>

@@ -17,7 +17,7 @@
 else
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
-        <MudIconButton Href="@(From is int f ? $"admin/medlemmar/{f}" : "admin/medlemmar")" Icon="@Icons.Material.Filled.ArrowBack" />
+        <MudIconButton Href="@(From is int f ? $"admin/medlemmar/{f}" : $"admin/andelar/{ShareId}")" Icon="@Icons.Material.Filled.ArrowBack" />
         <MudText Typo="Typo.h4">Sälj eller överlåt andel</MudText>
     </MudStack>
 
@@ -106,7 +106,7 @@ else
                 <MudStack Row="true" Class="mt-3">
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" StartIcon="@Icons.Material.Filled.SwapHoriz"
                                Disabled="busy || req.LeavingMemberIds.Count == 0 || date is null || (buyerExisting && buyerPick is null)">Genomför överlåtelsen</MudButton>
-                    <MudButton Variant="Variant.Text" Href="@(From is int f2 ? $"admin/medlemmar/{f2}" : "admin/medlemmar")" Disabled="busy">Avbryt</MudButton>
+                    <MudButton Variant="Variant.Text" Href="@(From is int f2 ? $"admin/medlemmar/{f2}" : $"admin/andelar/{ShareId}")" Disabled="busy">Avbryt</MudButton>
                 </MudStack>
             </MudPaper>
         </MudItem>
