@@ -1,0 +1,57 @@
+@page "/admin/medlemslogg"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+
+<PageTitle>Medlemslogg</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Medlemslogg</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    Alla ändringar av medlemmarnas uppgifter: vem som ändrade, när och vad (gammalt → nytt värde). Personnummer och
+    kontonummer visas bara som ändrade. Bara administratörer ser loggen.
+</MudText>
+
+<MudTextField @bind-Value="search" Label="Sök medlem, fält, värde eller användare" Immediate="true" DebounceInterval="300"
+              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Class="mb-3" />
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    var shown = Filtered.Take(1000).ToList();
+    <MudPaper Class="pa-2">
+        @if (shown.Count == 0) { <MudText Class="pa-2">Inga ändringar.</MudText> }
+        else { <MemberChangeTable Rows="shown" ShowMember="true" /> }
+    </MudPaper>
+    @if (Filtered.Count() > shown.Count)
+    {
+        <MudText Typo="Typo.caption">Visar de 1000 senaste träffarna. Sök för att smalna av.</MudText>
+    }
+}
+
+@code {
+    private List<MemberChange>? rows;
+    private string? search;
+
+    private IEnumerable<MemberChange> Filtered
+    {
+        get
+        {
+            IEnumerable<MemberChange> q = rows ?? [];
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var t = search.Trim();
+                q = q.Where(c => new[] { c.MemberName, c.Field, c.OldValue, c.NewValue, c.Actor }
+                    .Any(x => x?.Contains(t, StringComparison.CurrentCultureIgnoreCase) == true));
+            }
+            return q;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await db.MemberChanges.AsNoTracking().OrderByDescending(c => c.AtUtc).ThenByDescending(c => c.Id).Take(10000).ToListAsync();
+    }
+}

@@ -24,6 +24,9 @@ public sealed record MyWeek(int ShareWeekId, int House, int WeekNumber, int Year
                             ArrivalStatus Status, string? Note, DateTime? UpdatedAtUtc, string? UpdatedBy,
                             ArrivalNotice? Notice = null, CheckOutReport? CheckOut = null);
 
+/// <summary>One answer in the administrators' arrival inbox.</summary>
+public sealed record InboxRow(ArrivalNotice Notice, int House, int WeekNumber, string SearchCode);
+
 /// <summary>What the arrival form (Ankomstanmälan) asks for, besides the week.</summary>
 public sealed record ArrivalDetails(string? GuestName, string? ContactEmail, string? ContactPhone, int? Guests,
                                     string? CarRegistration, bool? Pets, int LinenSets, int FirewoodCartons, string? Message);
@@ -297,6 +300,48 @@ public class ArrivalService
         n.UpdatedAtUtc = DateTime.UtcNow;
         n.UpdatedBy = Clean(updatedBy, 120);
         n.UpdatedByMemberId = memberId;
+        // A member's answer lands in the administrators' inbox as unseen; staff who register it have seen it.
+        n.SeenAtUtc = memberId is null ? n.UpdatedAtUtc : null;
+        n.SeenBy = memberId is null ? Clean(updatedBy, 256) : null;
+    }
+
+    // ---- Inkorg: arrival answers from members for the administrators to tick off ----
+
+    /// <summary>How many answers no administrator has ticked off yet. Staff only.</summary>
+    public async Task<int> CountUnseenAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) return 0;
+        return await db.ArrivalNotices.CountAsync(n => n.SeenAtUtc == null, ct);
+    }
+
+    /// <summary>The inbox: unseen answers first, then (if asked) the seen ones, newest first. Staff only.</summary>
+    public async Task<List<InboxRow>> GetInboxAsync(AppDbContext db, bool includeSeen, int take = 500, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) throw new UnauthorizedAccessException("Only staff can see the arrival inbox.");
+        var q = db.ArrivalNotices.AsNoTracking();
+        if (!includeSeen) q = q.Where(n => n.SeenAtUtc == null);
+        var rows = await q
+            .OrderBy(n => n.SeenAtUtc == null ? 0 : 1).ThenByDescending(n => n.UpdatedAtUtc)
+            .Take(take)
+            .Select(n => new { Notice = n, n.ShareWeek!.House, n.ShareWeek.WeekNumber, n.ShareWeek.Share!.SearchCode })
+            .ToListAsync(ct);
+        return rows.Select(r => new InboxRow(r.Notice, r.House, r.WeekNumber, r.SearchCode)).ToList();
+    }
+
+    /// <summary>Ticks answers off as seen, or back to unseen. Staff only.</summary>
+    public async Task SetSeenAsync(AppDbContext db, IReadOnlyCollection<int> noticeIds, bool seen, string by, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) throw new UnauthorizedAccessException("Only staff can tick off arrivals.");
+        var ids = noticeIds.ToList();
+        var notices = await db.ArrivalNotices.Where(n => ids.Contains(n.Id)).ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var n in notices)
+        {
+            if (seen && n.SeenAtUtc is not null) continue;
+            n.SeenAtUtc = seen ? now : null;
+            n.SeenBy = seen ? Clean(by, 256) : null;
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     private static string? Clean(string? s, int max)

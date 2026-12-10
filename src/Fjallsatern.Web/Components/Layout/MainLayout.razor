@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject SystemSettings Settings
 
 <MudThemeProvider Theme="FjallsaternTheme.Theme" />
 <MudPopoverProvider />
@@ -50,7 +51,7 @@
                 <span>Brf Fjällsätern · Tänndalen</span>
                 <span class="fs-footer-links">
                     <a href="@SiteLinks.Website" target="_blank" rel="noopener">fjallsatern.se</a>
-                    <a href="mailto:@SiteLinks.Email">@SiteLinks.Email</a>
+                    <a href="mailto:@contactEmail">@contactEmail</a>
                     <a href="https://fjallsatern.se/kontakt/kontaktuppgifter" target="_blank" rel="noopener">Kontakt</a>
                 </span>
             </MudContainer>
@@ -66,4 +67,11 @@
 
 @code {
     private bool drawerOpen = true;
+    private string contactEmail = SiteLinks.Email;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { contactEmail = (await Settings.GetAsync()).ContactEmail; }
+        catch (Exception) { contactEmail = Settings.Current.ContactEmail; } // never break the layout over a setting
+    }
 }

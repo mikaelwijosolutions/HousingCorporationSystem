@@ -1,0 +1,158 @@
+@page "/admin/ankomstanmalningar"
+@attribute [Authorize(Policy = Policies.Admin)]
+@implements IDisposable
+@inject MemberData Data
+@inject ArrivalService Arrivals
+@inject SystemSettings Settings
+@inject ArrivalInboxSignal Inbox
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+
+<PageTitle>Ankomstanmälningar</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Ankomstanmälningar</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 50rem">
+    Här hamnar medlemmarnas ankomstanmälningar och ”Vi kommer inte”. Bocka av dem när du har sett dem. Medlemmen ser då
+    att anmälan är mottagen. Ändrar medlemmen sin anmälan kommer den tillbaka hit som ny.
+</MudText>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+    <MudSwitch T="bool" Value="showSeen" ValueChanged="ToggleSeen" Color="Color.Primary" Label="Visa även avbockade" />
+    <MudSpacer />
+    @if (rows?.Any(r => r.Notice.SeenAtUtc is null) == true)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.DoneAll" Disabled="busy"
+                   OnClick="MarkAllSeen">Bocka av alla (@rows.Count(r => r.Notice.SeenAtUtc is null))</MudButton>
+    }
+</MudStack>
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (rows.Count == 0)
+{
+    <MudAlert Severity="Severity.Success">@(showSeen ? "Inga ankomstanmälningar ännu." : "Inga nya ankomstanmälningar. Allt är avbockat.")</MudAlert>
+}
+else
+{
+    <MudTable T="InboxRow" Items="rows" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm"
+              RowStyleFunc="@((r, _) => r.Notice.SeenAtUtc is null ? "background: var(--mud-palette-background-gray)" : "")">
+        <HeaderContent>
+            <MudTh Style="width:1%">Sedd</MudTh>
+            <MudTh>Inkommen</MudTh>
+            <MudTh>Vecka</MudTh>
+            <MudTh>Stuga</MudTh>
+            <MudTh>Besked</MudTh>
+            <MudTh>Gäst</MudTh>
+            <MudTh>Beställning</MudTh>
+            <MudTh>Meddelande</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            @{ var n = context.Notice; }
+            <MudTd DataLabel="Sedd">
+                <MudTooltip Text="@(n.SeenAtUtc is { } seen ? $"Avbockad {ArrivalText.Stockholm(seen)} av {n.SeenBy}. Klicka för att markera som ny." : "Bocka av som sedd")">
+                    <MudCheckBox T="bool" Value="n.SeenAtUtc is not null" ValueChanged="v => SetSeen(n.Id, v)" Color="Color.Success" Disabled="busy" />
+                </MudTooltip>
+            </MudTd>
+            <MudTd DataLabel="Inkommen">
+                <span style="white-space:nowrap; @(n.SeenAtUtc is null ? "font-weight:600" : "")">@ArrivalText.Stockholm(n.UpdatedAtUtc)</span>
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@n.UpdatedBy</MudText>
+            </MudTd>
+            <MudTd DataLabel="Vecka">
+                <MudLink Href="@($"admin/veckans-gaster?ar={n.Year}&vecka={context.WeekNumber}")" Typo="Typo.body2">Vecka @context.WeekNumber, @n.Year</MudLink>
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@ArrivalText.WeekDates(n.Year, context.WeekNumber)</MudText>
+            </MudTd>
+            <MudTd DataLabel="Stuga">
+                @context.House
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.SearchCode</MudText>
+            </MudTd>
+            <MudTd DataLabel="Besked">
+                <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(n.Status)">@ArrivalText.Status(n.Status)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Gäst">
+                @if (n.Status == ArrivalStatus.Coming)
+                {
+                    <div>@n.GuestName @(n.Guests is int g ? $"· {g} pers." : "")</div>
+                    @if (n.ContactPhone is not null) { <div class="fs-details"><MudLink Href="@($"tel:{n.ContactPhone.Replace(" ", "")}")" Typo="Typo.caption">@n.ContactPhone</MudLink></div> }
+                    @if (n.ContactEmail is not null) { <div class="fs-details"><MudLink Href="@($"mailto:{n.ContactEmail}")" Typo="Typo.caption">@n.ContactEmail</MudLink></div> }
+                    @if (n.CarRegistration is not null) { <div class="fs-details">Bil: @n.CarRegistration</div> }
+                    @if (n.Pets == true) { <div class="fs-details">Husdjur</div> }
+                }
+            </MudTd>
+            <MudTd DataLabel="Beställning">
+                @if (n.LinenSets > 0) { <div>@n.LinenSets linneset</div> }
+                @if (n.FirewoodCartons > 0) { <div>@n.FirewoodCartons @(n.FirewoodCartons == 1 ? "kartong" : "kartonger") ved</div> }
+                @if (n.LinenSets * prices.LinenSetPrice + n.FirewoodCartons * prices.FirewoodCartonPrice is > 0 and var cost)
+                {
+                    <div class="fs-details">@cost.ToString("N0") kr</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Meddelande">@n.Note</MudTd>
+        </RowTemplate>
+    </MudTable>
+    @if (rows.Count >= Limit)
+    {
+        <MudText Typo="Typo.caption">Visar de @Limit senaste.</MudText>
+    }
+}
+
+@code {
+    private const int Limit = 500;
+    private List<InboxRow>? rows;
+    private bool showSeen;
+    private bool busy;
+    private string userName = "";
+    private SettingsValues prices = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        userName = (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "Administratör";
+        prices = await Settings.GetAsync();
+        Inbox.Changed += OnInboxChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await Arrivals.GetInboxAsync(db, showSeen, Limit);
+    }
+
+    private async Task ToggleSeen(bool v)
+    {
+        showSeen = v;
+        await LoadAsync();
+    }
+
+    private async Task SetSeen(int id, bool seen) => await UpdateAsync([id], seen);
+
+    private async Task MarkAllSeen() =>
+        await UpdateAsync(rows!.Where(r => r.Notice.SeenAtUtc is null).Select(r => r.Notice.Id).ToList(), true);
+
+    private async Task UpdateAsync(IReadOnlyCollection<int> ids, bool seen)
+    {
+        if (ids.Count == 0) return;
+        busy = true;
+        try
+        {
+            await using (var db = await Data.OpenAsync())
+                await Arrivals.SetSeenAsync(db, ids, seen, userName);
+            await LoadAsync();
+            Inbox.Notify();
+            if (ids.Count > 1) Snackbar.Add($"{ids.Count} anmälningar avbockade.", Severity.Success);
+        }
+        catch (UnauthorizedAccessException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    // A member sent something new while the page is open.
+    private void OnInboxChanged() => _ = InvokeAsync(async () =>
+    {
+        if (busy) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Inbox.Changed -= OnInboxChanged;
+}

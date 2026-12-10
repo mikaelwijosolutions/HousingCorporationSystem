@@ -4,7 +4,9 @@
 @inject ArrivalService Arrivals
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider Auth
-@inject StayOptions Prices
+@inject SystemSettings Settings
+@inject ArrivalNotifier Notifier
+@inject ArrivalInboxSignal Inbox
 
 <PageTitle>Ankomstanmälan</PageTitle>
 
@@ -39,6 +41,7 @@ else
                     {
                         <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
                             Ankomst anmäld @ArrivalText.Stockholm(updated) av @Selected.UpdatedBy. Du kan ändra och skicka igen.
+                            <ArrivalReceipt Notice="Selected.Notice" />
                         </MudAlert>
                     }
                     else if (Selected?.Status == ArrivalStatus.NotComing)
@@ -78,11 +81,11 @@ else
                     <MudGrid Spacing="2" Class="mb-3">
                         <MudItem xs="12" sm="6">
                             <MudNumericField @bind-Value="model.LinenSets" Label="Linneset, antal" Min="0" Max="30"
-                                             HelperText="@($"{Prices.LinenSetPrice} kr/set: lakan, örngott och handdukar. Lämnas tillbaka i receptionen.")" />
+                                             HelperText="@($"{prices.LinenSetPrice} kr/set: lakan, örngott och handdukar. Lämnas tillbaka i receptionen.")" />
                         </MudItem>
                         <MudItem xs="12" sm="6">
                             <MudNumericField @bind-Value="model.FirewoodCartons" Label="Ved, antal kartonger" Min="0" Max="30"
-                                             HelperText="@($"{Prices.FirewoodCartonPrice} kr/kartong. Hämtas vid servicehuset vid incheckning.")" />
+                                             HelperText="@($"{prices.FirewoodCartonPrice} kr/kartong. Hämtas vid servicehuset vid incheckning.")" />
                         </MudItem>
                     </MudGrid>
 
@@ -135,13 +138,15 @@ else
     private Member? member;
     private bool saving;
     private bool canEdit;
+    private SettingsValues prices = new();
 
     private MyWeek? Selected => weeks?.FirstOrDefault(w => Key(w) == selectedKey);
-    private int Cost => model.LinenSets * Prices.LinenSetPrice + model.FirewoodCartons * Prices.FirewoodCartonPrice;
+    private int Cost => model.LinenSets * prices.LinenSetPrice + model.FirewoodCartons * prices.FirewoodCartonPrice;
     private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
 
     protected override async Task OnInitializedAsync()
     {
+        prices = await Settings.GetAsync();
         canEdit = Roles.CanEditOwn((await Auth.GetAuthenticationStateAsync()).User.IsInRole);
         await LoadAsync();
         var wanted = weeks!.FirstOrDefault(w => w.ShareWeekId == ShareWeekParam && (YearParam is null || w.Year == YearParam))
@@ -188,6 +193,8 @@ else
                 new ArrivalDetails(model.GuestName, model.ContactEmail, model.ContactPhone, model.Guests, model.CarRegistration,
                                    model.Pets, model.LinenSets, model.FirewoodCartons, model.Message),
                 member?.FullName ?? "Medlem", ArrivalText.Today());
+            Inbox.Notify();
+            await Notifier.ArrivalAsync(week.ShareWeekId, week.Year);
             var key = selectedKey!;
             await LoadAsync();
             SelectWeek(key);

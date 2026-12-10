@@ -4,6 +4,8 @@
 @inject ISnackbar Snackbar
 @inject ArrivalService Arrivals
 @inject AuthenticationStateProvider Auth
+@inject ArrivalNotifier Notifier
+@inject ArrivalInboxSignal Inbox
 
 <PageTitle>Mina sidor</PageTitle>
 
@@ -84,6 +86,7 @@ else
                             <MudTd DataLabel="Stuga">@context.House</MudTd>
                             <MudTd DataLabel="Besked">
                                 <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(context.Status)">@ArrivalText.Status(context.Status)</MudChip>
+                                <ArrivalReceipt Notice="context.Notice" />
                                 @if (context.UpdatedAtUtc is not null)
                                 {
                                     <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.UpdatedBy, @ArrivalText.Stockholm(context.UpdatedAtUtc.Value)</MudText>
@@ -192,6 +195,8 @@ else
             await using var db = await Data.OpenOwnAsync();
             await Arrivals.SetAsync(db, week.ShareWeekId, week.Year, status, notes.GetValueOrDefault(Key(week)),
                                     member?.FullName ?? "Medlem", ArrivalText.Today());
+            Inbox.Notify();
+            if (status != ArrivalStatus.NotAnswered) await Notifier.ArrivalAsync(week.ShareWeekId, week.Year);
             await LoadWeeksAsync(db);
             Snackbar.Add($"Tack! Vecka {week.WeekNumber}: {ArrivalText.Status(status).ToLowerInvariant()}.", Severity.Success);
         }

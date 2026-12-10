@@ -492,3 +492,35 @@ h1:focus {
         z-index: calc(var(--mud-zindex-appbar) + 1);
     }
 }
+
+/* Arrival receipt: "Mottagen" once an administrator has ticked the answer off. */
+.fs-receipt {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    font-size: .8rem;
+    font-weight: 500;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.fs-receipt-ok {
+    color: var(--mud-palette-success-darken);
+}
+
+.fs-receipt-wait {
+    color: var(--fs-muted);
+}
+
+.fs-nav-count {
+    margin-left: auto;
+    min-width: 1.4rem;
+    padding: 0 .4rem;
+    border-radius: 999px;
+    background: var(--mud-palette-error);
+    color: #fff;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.4rem;
+    text-align: center;
+}

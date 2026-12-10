@@ -1,0 +1,43 @@
+@* Member change log rows, one row per save (same time and user), listing each field old → new. Administrators only. *@
+<MudSimpleTable Dense="true">
+    <thead><tr><th>Tid</th>@if (ShowMember) { <th>Medlem</th> }<th>Ändring</th><th>Utfört av</th></tr></thead>
+    <tbody>
+        @foreach (var g in Groups)
+        {
+            var first = g.First();
+            <tr>
+                <td style="white-space:nowrap; vertical-align:top">@ArrivalText.Stockholm(first.AtUtc)</td>
+                @if (ShowMember)
+                {
+                    <td style="vertical-align:top"><MudLink Href="@($"admin/medlemmar/{first.MemberId}")" Typo="Typo.body2">@(first.MemberName ?? $"#{first.MemberId}")</MudLink></td>
+                }
+                <td>
+                    @foreach (var c in g)
+                    {
+                        <div>
+                            <b>@c.Field:</b>
+                            @if (c.OldValue is not null)
+                            {
+                                <span style="text-decoration: line-through; color: var(--fs-muted)">@c.OldValue</span>
+                                <span> → </span>
+                            }
+                            @if (c.NewValue is not null) { <span>@c.NewValue</span> }
+                            else { <i style="color: var(--fs-muted)">(tomt)</i> }
+                        </div>
+                    }
+                </td>
+                <td style="vertical-align:top">@(first.Actor ?? "Systemet")</td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    [Parameter, EditorRequired] public List<MemberChange> Rows { get; set; } = [];
+    [Parameter] public bool ShowMember { get; set; }
+
+    // Rows written by one save share member, user and time (to the second).
+    private IEnumerable<IGrouping<(int, string?, DateTime), MemberChange>> Groups => Rows
+        .GroupBy(r => (r.MemberId, r.Actor, new DateTime(r.AtUtc.Ticks - r.AtUtc.Ticks % TimeSpan.TicksPerSecond)))
+        .OrderByDescending(g => g.Key.Item3);
+}
