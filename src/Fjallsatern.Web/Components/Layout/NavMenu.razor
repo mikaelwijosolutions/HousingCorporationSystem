@@ -7,8 +7,16 @@
         <MudNavGroup Title="Administration" Icon="@Icons.Material.Filled.AdminPanelSettings" Expanded="true">
             <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Filled.EventAvailable">Veckans gäster</MudNavLink>
             <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Filled.Cabin">Stugor och veckor</MudNavLink>
-            <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Filled.People">Medlemmar</MudNavLink>
-            <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Filled.Receipt">Årsavgift</MudNavLink>
+            <AuthorizeView Policy="@Policies.Read" Context="read">
+                <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Filled.People">Medlemmar</MudNavLink>
+                <MudNavLink Href="admin/arsavgift" Icon="@Icons.Material.Filled.Receipt">Årsavgift</MudNavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
+                <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Filled.Hub">Integrationer</MudNavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@Policies.SystemAdmin" Context="sysadmin">
+                <MudNavLink Href="admin/anvandare" Icon="@Icons.Material.Filled.ManageAccounts">Användare</MudNavLink>
+            </AuthorizeView>
         </MudNavGroup>
     </AuthorizeView>
     <AuthorizeView>

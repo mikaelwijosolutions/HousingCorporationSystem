@@ -1,0 +1,229 @@
+@page "/admin/anvandare"
+@attribute [Authorize(Policy = Policies.SystemAdmin)]
+@inject StaffUsers Staff
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject SmtpEmailSender Mail
+
+<PageTitle>Användare</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Användare och behörigheter</MudText>
+<MudText Class="mb-4">
+    En användare får en inbjudan via e-post och väljer själv sitt lösenord. Användaren kan vara andelsägare men behöver inte vara det.
+    Är kontot kopplat till en andelsägare ser användaren dennes andelar och avgifter under Mina sidor.
+    Behörigheterna kan kombineras. Ändringar slår igenom för en inloggad användare inom 30 minuter.
+</MudText>
+
+@if (!Mail.IsConfigured)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4">
+        E-post är inte inställd på servern än (Smtp i konfigurationen). Inbjudningslänken visas då här så att du kan skicka den själv.
+    </MudAlert>
+}
+
+<MudExpansionPanels Class="mb-4">
+    <MudExpansionPanel Text="Bjud in ny användare" Expanded="users?.Count <= 1">
+        <MudGrid>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="newEmail" Label="E-post" InputType="InputType.Email" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudAutocomplete T="StaffUsers.MemberOption" @bind-Value="newMember" SearchFunc="SearchMembers" Clearable="true"
+                                 Label="Koppla till andelsägare (valfritt)" HelperText="Sök på namn eller ägar-id" DebounceInterval="300" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudStack Row="true" Wrap="Wrap.Wrap">
+                    @foreach (var p in Roles.Staff)
+                    {
+                        <MudCheckBox T="bool" Value="newRoles.Contains(p.Role)" ValueChanged="v => Toggle(newRoles, p.Role, v)" Label="@p.Label" />
+                    }
+                </MudStack>
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Invite" Disabled="string.IsNullOrWhiteSpace(newEmail) || busy">Skicka inbjudan</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudExpansionPanel>
+</MudExpansionPanels>
+
+@if (inviteLink is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="() => inviteLink = null">
+        Skicka den här länken till @inviteFor själv. Den gäller i ett dygn:<br />
+        <code style="word-break:break-all">@inviteLink</code>
+    </MudAlert>
+}
+
+<MudSwitch T="bool" Value="showAllMembers" ValueChanged="ShowAllChanged" Label="Visa även BankID-konton för andelsägare" Color="Color.Primary" Class="mb-2" />
+
+<MudSimpleTable Dense="true" Hover="true" Class="mb-4">
+    <thead>
+        <tr>
+            <th>Användare</th>
+            <th>Andelsägare</th>
+            @foreach (var p in Roles.Staff) { <th><MudTooltip Text="@p.Description">@p.Label</MudTooltip></th> }
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (users is null)
+        {
+            <tr><td colspan="@(Roles.Staff.Count + 3)">Laddar…</td></tr>
+        }
+        else
+        {
+            @foreach (var u in users)
+            {
+                var edit = edits[u.Id];
+                <tr>
+                    <td>
+                        @u.Email
+                        @if (u.Locked) { <MudChip T="string" Size="Size.Small" Color="Color.Error">Spärrad</MudChip> }
+                        @if (!u.HasPassword && u.Email.Contains('@')) { <MudChip T="string" Size="Size.Small" Color="Color.Info">Inbjuden</MudChip> }
+                        @if (u.HasPassword && !u.TwoFactor) { <MudTooltip Text="Tvåstegsverifiering är inte påslagen"><MudIcon Icon="@Icons.Material.Filled.GppMaybe" Color="Color.Warning" Size="Size.Small" /></MudTooltip> }
+                    </td>
+                    <td>
+                        @if (linking == u.Id)
+                        {
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudAutocomplete T="StaffUsers.MemberOption" @bind-Value="linkMember" SearchFunc="SearchMembers" Clearable="true" Dense="true"
+                                                 Placeholder="Sök andelsägare" DebounceInterval="300" Style="min-width:220px" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Primary" OnClick="() => SaveLink(u)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => linking = null" />
+                            </MudStack>
+                        }
+                        else
+                        {
+                            @(u.MemberName ?? "–")
+                            <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till andelsägare"
+                                           OnClick="() => { linking = u.Id; linkMember = null; }" />
+                            @if (u.MemberId is not null && u.Email.Contains('@'))
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Size="Size.Small" Title="Koppla loss" OnClick="() => Unlink(u)" />
+                            }
+                        }
+                    </td>
+                    @foreach (var p in Roles.Staff)
+                    {
+                        <td><MudCheckBox T="bool" Dense="true" Value="edit.Contains(p.Role)" ValueChanged="v => Toggle(edit, p.Role, v)" /></td>
+                    }
+                    <td style="white-space:nowrap">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="edit.SetEquals(u.Roles)" OnClick="() => SaveRoles(u)">Spara</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => ToggleLock(u)">@(u.Locked ? "Lås upp" : "Spärra")</MudButton>
+                        @if (u.Email.Contains('@'))
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => Resend(u)">@(u.HasPassword ? "Skicka lösenordslänk" : "Skicka inbjudan igen")</MudButton>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</MudSimpleTable>
+
+<MudPaper Class="pa-4 mt-4" Outlined="true">
+    <MudText Typo="Typo.subtitle1">Vad behörigheterna betyder</MudText>
+    <MudSimpleTable Dense="true" Bordered="false">
+        <tbody>
+            @foreach (var p in Roles.Staff) { <tr><td><b>@p.Label</b></td><td>@p.Description</td></tr> }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    private List<StaffUsers.StaffUser>? users;
+    private Dictionary<string, HashSet<string>> edits = [];
+    private bool showAllMembers;
+    private bool busy;
+
+    private string? newEmail;
+    private StaffUsers.MemberOption? newMember;
+    private HashSet<string> newRoles = [];
+    private string? inviteLink;
+    private string? inviteFor;
+
+    private string? linking;
+    private StaffUsers.MemberOption? linkMember;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        users = await Staff.ListAsync(showAllMembers);
+        edits = users.ToDictionary(u => u.Id, u => u.Roles.ToHashSet());
+    }
+
+    private async Task ShowAllChanged(bool v)
+    {
+        showAllMembers = v;
+        await Load();
+    }
+
+    private async Task<IEnumerable<StaffUsers.MemberOption>> SearchMembers(string text, CancellationToken ct) =>
+        await Staff.SearchMembersAsync(text, ct);
+
+    private static void Toggle(HashSet<string> set, string role, bool on)
+    {
+        if (on) set.Add(role); else set.Remove(role);
+    }
+
+    private async Task Invite()
+    {
+        busy = true;
+        try
+        {
+            var email = newEmail!.Trim();
+            var r = await Staff.InviteAsync(email, newRoles, newMember?.Id, Nav.BaseUri);
+            ShowInvite(r, email);
+            if (r.Result.Succeeded || r.Link is not null)
+            {
+                newEmail = null;
+                newMember = null;
+                newRoles = [];
+                await Load();
+            }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Resend(StaffUsers.StaffUser u) => ShowInvite(await Staff.ResendInviteAsync(u.Id, Nav.BaseUri), u.Email);
+
+    private void ShowInvite(StaffUsers.InviteResult r, string email)
+    {
+        if (r.Sent) Snackbar.Add($"En inbjudan har skickats till {email}.", Severity.Success);
+        else if (!r.Result.Succeeded) Report(r.Result, "");
+        inviteLink = r.Link;
+        inviteFor = email;
+    }
+
+    private async Task SaveLink(StaffUsers.StaffUser u)
+    {
+        if (linkMember is null) { linking = null; return; }
+        Report(await Staff.LinkMemberAsync(u.Id, linkMember.Id), $"{u.Email} är kopplad till {linkMember.Name}.");
+        linking = null;
+        await Load();
+    }
+
+    private async Task Unlink(StaffUsers.StaffUser u)
+    {
+        Report(await Staff.LinkMemberAsync(u.Id, null), $"{u.Email} är inte längre kopplad till en andelsägare.");
+        await Load();
+    }
+
+    private async Task SaveRoles(StaffUsers.StaffUser u)
+    {
+        Report(await Staff.SetRolesAsync(u.Id, edits[u.Id]), $"Behörigheterna för {u.Email} är sparade.");
+        await Load();
+    }
+
+    private async Task ToggleLock(StaffUsers.StaffUser u)
+    {
+        Report(await Staff.SetLockedAsync(u.Id, !u.Locked), u.Locked ? $"{u.Email} är upplåst." : $"{u.Email} är spärrad.");
+        await Load();
+    }
+
+    private bool Report(Microsoft.AspNetCore.Identity.IdentityResult result, string ok)
+    {
+        if (result.Succeeded) Snackbar.Add(ok, Severity.Success);
+        else Snackbar.Add(string.Join(" ", result.Errors.Select(e => e.Description)), Severity.Error);
+        return result.Succeeded;
+    }
+}

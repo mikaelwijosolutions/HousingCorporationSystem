@@ -131,7 +131,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
-        canEdit = user.IsInRole(Roles.Admin);
+        canEdit = user.IsInRole(Roles.SystemAdmin) || user.IsInRole(Roles.Write);
         userName = user.Identity?.Name ?? "Personal";
     }
 

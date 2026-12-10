@@ -7,7 +7,7 @@ namespace Fjallsatern.Web.Services;
 /// <summary>
 /// Command-line tasks run with the web app's configuration:
 ///   dotnet run -- migrate
-///   dotnet run -- create-admin someone@example.com     (password from FJS_ADMIN_PASSWORD or prompt)
+///   dotnet run -- create-admin someone@example.com     (Systemadmin; password from FJS_ADMIN_PASSWORD or prompt)
 /// </summary>
 public static class AdminCommands
 {
@@ -36,13 +36,13 @@ public static class AdminCommands
                 var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
                 var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
                 var result = await users.CreateAsync(user, password);
-                if (result.Succeeded) result = await users.AddToRoleAsync(user, Roles.Admin);
+                if (result.Succeeded) result = await users.AddToRoleAsync(user, Roles.SystemAdmin);
                 if (!result.Succeeded)
                 {
                     Console.Error.WriteLine(string.Join("; ", result.Errors.Select(e => e.Description)));
                     return 1;
                 }
-                Console.WriteLine($"Admin {email} created. Turn on two-factor authentication at first login.");
+                Console.WriteLine($"Systemadmin {email} created. Turn on two-factor authentication at first login.");
                 return 0;
 
             default:
@@ -53,7 +53,7 @@ public static class AdminCommands
     public static async Task EnsureRolesAsync(IServiceProvider sp)
     {
         var roles = sp.GetRequiredService<RoleManager<IdentityRole>>();
-        foreach (var r in new[] { Roles.Admin, Roles.Board, Roles.Member })
+        foreach (var r in Roles.All)
             if (!await roles.RoleExistsAsync(r)) await roles.CreateAsync(new IdentityRole(r));
     }
 

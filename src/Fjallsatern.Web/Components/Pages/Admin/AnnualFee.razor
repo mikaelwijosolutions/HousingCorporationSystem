@@ -1,9 +1,10 @@
 @page "/admin/arsavgift"
-@attribute [Authorize(Policy = Policies.Staff)]
+@attribute [Authorize(Policy = Policies.Read)]
 @inject MemberData Data
 @inject InvoiceService Invoices
 @inject ISnackbar Snackbar
 @inject AuthenticationStateProvider Auth
+@inject IAuthorizationService Authz
 
 <PageTitle>Årsavgift</PageTitle>
 
@@ -14,7 +15,7 @@
         <MudSelect T="int" Value="year" ValueChanged="SelectYear" Label="År" Style="max-width:120px">
             @foreach (var y in years) { <MudSelectItem Value="y">@y</MudSelectItem> }
         </MudSelect>
-        @if (isAdmin)
+        @if (canWrite)
         {
             <MudButton Variant="Variant.Outlined" OnClick="AddNextYear">Nytt år (@(years.DefaultIfEmpty(DateTime.Today.Year - 1).Max() + 1))</MudButton>
         }
@@ -23,15 +24,15 @@
     @if (fee is not null)
     {
         <MudGrid Class="mt-2">
-            <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" Date="due" DateChanged="d => due = d" ReadOnly="!isAdmin" /></MudItem>
-            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.PricePerWeek" Label="Pris per vecka (kr)" ReadOnly="!isAdmin" /></MudItem>
-            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Förmögenhet Fv (kr)" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" Date="due" DateChanged="d => due = d" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.PricePerWeek" Label="Pris per vecka (kr)" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Förmögenhet Fv (kr)" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="6" sm="3" />
-            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee1" Label="Påminnelse 1" ReadOnly="!isAdmin" /></MudItem>
-            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee2" Label="Påminnelse 2" ReadOnly="!isAdmin" /></MudItem>
-            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee3" Label="Påminnelse 3" ReadOnly="!isAdmin" /></MudItem>
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee1" Label="Påminnelse 1" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee2" Label="Påminnelse 2" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee3" Label="Påminnelse 3" ReadOnly="!canWrite" /></MudItem>
         </MudGrid>
-        @if (isAdmin)
+        @if (canWrite)
         {
             <MudStack Row="true" Class="mt-4">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveFee">Spara parametrar</MudButton>
@@ -54,7 +55,7 @@
             <PropertyColumn Property="r => r.ReminderLevel" Title="Påminnelse" />
             <TemplateColumn Title="Betald" Sortable="false">
                 <CellTemplate>
-                    <MudCheckBox T="bool" Value="@(context.Item.PaidOn is not null)" ValueChanged="v => SetPaid(context.Item, v)" Disabled="!isAdmin" />
+                    <MudCheckBox T="bool" Value="@(context.Item.PaidOn is not null)" ValueChanged="v => SetPaid(context.Item, v)" Disabled="!canWrite" />
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
@@ -80,11 +81,12 @@
     private FeeYear? fee;
     private DateTime? due;
     private List<InvoiceRow>? rows;
-    private bool isAdmin;
+    private bool canWrite;
 
     protected override async Task OnInitializedAsync()
     {
-        isAdmin = (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.Admin);
+        // Läsa sees the page; changes need Skriva (or Systemadmin).
+        canWrite = (await Authz.AuthorizeAsync((await Auth.GetAuthenticationStateAsync()).User, Policies.Write)).Succeeded;
         await using var db = await Data.OpenAsync();
         years = await db.FeeYears.OrderByDescending(f => f.Year).Select(f => f.Year).ToListAsync();
         if (years.Count > 0) await SelectYear(years[0]);
@@ -108,6 +110,7 @@
 
     private async Task AddNextYear()
     {
+        if (!canWrite) return;
         await using var db = await Data.OpenAsync();
         var last = await db.FeeYears.AsNoTracking().OrderByDescending(f => f.Year).FirstOrDefaultAsync();
         var next = (last?.Year ?? DateTime.Today.Year - 1) + 1;
@@ -125,7 +128,7 @@
 
     private async Task SaveFee()
     {
-        if (fee is null || !isAdmin) return;
+        if (fee is null || !canWrite) return;
         if (due is not null) fee.DueDate = DateOnly.FromDateTime(due.Value);
         await using var db = await Data.OpenAsync();
         db.FeeYears.Update(fee);
@@ -135,7 +138,7 @@
 
     private async Task Generate()
     {
-        if (!isAdmin) return;
+        if (!canWrite) return;
         await SaveFee();
         await using var db = await Data.OpenAsync();
         var created = await Invoices.GenerateAsync(db, year);
@@ -145,7 +148,7 @@
 
     private async Task SetPaid(InvoiceRow row, bool paid)
     {
-        if (!isAdmin) return;
+        if (!canWrite) return;
         await using var db = await Data.OpenAsync();
         var inv = await db.Invoices.SingleAsync(i => i.Id == row.Id);
         inv.PaidOn = paid ? DateOnly.FromDateTime(DateTime.Today) : null;

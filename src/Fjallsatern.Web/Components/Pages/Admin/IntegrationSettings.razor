@@ -1,0 +1,182 @@
+@page "/admin/integrationer"
+@attribute [Authorize(Policy = Policies.Integrate)]
+@using Fjallsatern.Core.Integrations
+@inject OAuth2Service OAuth
+@inject SpirisClient Spiris
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider Auth
+@inject ILogger<IntegrationSettings> Logger
+
+<PageTitle>Integrationer</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Integrationer</MudText>
+<MudText Class="mb-4">Inställningar mot externa system. Klienthemligheter och åtkomsttoken sparas krypterade i databasen och visas aldrig igen.</MudText>
+
+@if (!string.IsNullOrEmpty(Error))
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@Error</MudAlert>
+}
+@if (Connected == 1)
+{
+    <MudAlert Severity="Severity.Success" Class="mb-4">Anslutningen är klar.</MudAlert>
+}
+
+@if (conn is null)
+{
+    <MudText>Laddar…</MudText>
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h5">@info.Name</MudText>
+            @if (conn.IsConnected)
+            {
+                <MudChip T="string" Color="Color.Success" Size="Size.Small">Ansluten</MudChip>
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small">Inte ansluten</MudChip>
+            }
+            @if (!conn.Enabled) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">Avstängd</MudChip> }
+        </MudStack>
+        <MudText Typo="Typo.body2" Class="mb-4">@info.Description</MudText>
+
+        @if (conn.IsConnected)
+        {
+            <MudSimpleTable Dense="true" Bordered="false" Class="mb-4">
+                <tbody>
+                    @if (!string.IsNullOrEmpty(conn.AccountName)) { <tr><td>Företag</td><td>@conn.AccountName</td></tr> }
+                    <tr><td>Ansluten</td><td>@Local(conn.ConnectedAt) av @conn.ConnectedBy</td></tr>
+                    <tr><td>Åtkomsttoken giltig till</td><td>@Local(conn.AccessTokenExpiresAt) (förnyas automatiskt)</td></tr>
+                </tbody>
+            </MudSimpleTable>
+        }
+        @if (!string.IsNullOrEmpty(conn.LastError))
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">Senaste fel: @conn.LastError</MudAlert>
+        }
+
+        <MudGrid>
+            <MudItem xs="12"><MudSwitch @bind-Value="conn.Enabled" Label="Aktiverad" Color="Color.Primary" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="conn.ClientId" Label="Klient-id (client_id)" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="newSecret" Label="Klienthemlighet (client_secret)" InputType="InputType.Password"
+                              HelperText="@(conn.HasClientSecret ? "En hemlighet är sparad. Fyll bara i för att byta." : "Ingen hemlighet sparad.")" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField Value="redirectUri" Label="Redirect URI att registrera hos Spiris" ReadOnly="true" Variant="Variant.Filled"
+                              HelperText="Registreras i Spiris Developer Portal för klient-id:t. Måste stämma exakt." />
+            </MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="conn.Scopes" Label="Scopes" HelperText="ea:api och offline_access krävs; ea:sales för kunder och fakturor." /></MudItem>
+        </MudGrid>
+
+        <MudExpansionPanels Class="mt-4" Elevation="0">
+            <MudExpansionPanel Text="Avancerat (adresser)">
+                <MudGrid>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="conn.AuthorizeUrl" Label="Auktoriserings-URL" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="conn.TokenUrl" Label="Token-URL" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="conn.RevocationUrl" Label="Återkallnings-URL" /></MudItem>
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="conn.ApiBaseUrl" Label="API-adress" /></MudItem>
+                    <MudItem xs="12"><MudTextField @bind-Value="conn.AuthorizeExtraParameters" Label="Extra parametrar till inloggningen" /></MudItem>
+                    <MudItem xs="12"><MudLink Href="@info.DeveloperUrl" Target="_blank">Spiris dokumentation om autentisering</MudLink></MudItem>
+                </MudGrid>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+
+        <MudStack Row="true" Wrap="Wrap.Wrap" Class="mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="busy">Spara</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Connect"
+                       Disabled="busy || !conn.HasClientSecret || string.IsNullOrEmpty(conn.ClientId)">@(conn.IsConnected ? "Anslut på nytt" : "Anslut till Spiris")</MudButton>
+            @if (conn.IsConnected)
+            {
+                <MudButton Variant="Variant.Outlined" OnClick="Test" Disabled="busy">Testa anslutningen</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="Disconnect" Disabled="busy">Koppla från</MudButton>
+            }
+        </MudStack>
+        <MudText Typo="Typo.caption" Class="mt-2">Spara inställningarna innan du ansluter. Byter du klient-id eller hemlighet måste du ansluta igen.</MudText>
+    </MudPaper>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "fel")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "ansluten")] public int? Connected { get; set; }
+
+    private readonly ProviderInfo info = Providers.Find(Providers.Spiris)!;
+    private Fjallsatern.Core.Domain.IntegrationConnection? conn;
+    private string? newSecret;
+    private string redirectUri = "";
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        redirectUri = Nav.ToAbsoluteUri(IntegrationEndpoints.CallbackPath(info.Key).TrimStart('/')).AbsoluteUri;
+        await Load();
+    }
+
+    private async Task Load() => conn = await OAuth.GetOrDefaultAsync(info.Key);
+
+    private async Task<string> UserName() => (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "?";
+
+    private static string Local(DateTime? utc) =>
+        utc is DateTime d ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(d, DateTimeKind.Utc), Stockholm).ToString("yyyy-MM-dd HH:mm") : "";
+
+    private static readonly TimeZoneInfo Stockholm = FindZone();
+    private static TimeZoneInfo FindZone()
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm"); }
+        catch (TimeZoneNotFoundException) { return TimeZoneInfo.Local; }
+    }
+
+    private async Task Save()
+    {
+        if (conn is null) return;
+        busy = true;
+        try
+        {
+            var user = await UserName();
+            await OAuth.SaveSettingsAsync(conn, newSecret, user);
+            Logger.LogInformation("Audit: {User} saved settings for {Provider}{Secret}", user, info.Key, string.IsNullOrEmpty(newSecret) ? "" : " (new client secret)");
+            newSecret = null;
+            Snackbar.Add("Inställningarna är sparade.", Severity.Success);
+            await Load();
+        }
+        catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    // A full page load: the connect endpoint redirects the browser to Spiris.
+    private void Connect() => Nav.NavigateTo($"integrations/{info.Key}/connect", forceLoad: true);
+
+    private async Task Test()
+    {
+        busy = true;
+        try
+        {
+            var name = await Spiris.TestConnectionAsync();
+            Snackbar.Add(name is null ? "Anslutningen fungerar." : $"Anslutningen fungerar: {name}", Severity.Success);
+        }
+        catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally
+        {
+            busy = false;
+            await Load();
+        }
+    }
+
+    private async Task Disconnect()
+    {
+        busy = true;
+        try
+        {
+            var user = await UserName();
+            await OAuth.DisconnectAsync(info.Key, user);
+            Logger.LogInformation("Audit: {User} disconnected {Provider}", user, info.Key);
+            Snackbar.Add("Anslutningen är borttagen.", Severity.Info);
+            await Load();
+        }
+        catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+}
