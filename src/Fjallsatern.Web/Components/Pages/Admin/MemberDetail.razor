@@ -187,7 +187,7 @@ else
                 }
                 <div style="overflow-x:auto">
                 <MudSimpleTable Dense="true" Style="min-width:640px">
-                    <thead><tr><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Code))">Sök<span>@SortMark(OwnSort.Code)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.House))">Hus<span>@SortMark(OwnSort.House)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Weeks))">Veckor<span>@SortMark(OwnSort.Weeks)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Category))">Kategori<span>@SortMark(OwnSort.Category)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Purchased))">Köpt<span>@SortMark(OwnSort.Purchased)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Price))">Pris<span>@SortMark(OwnSort.Price)</span></th><th></th></tr></thead>
+                    <thead><tr><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Code))">Sök<span>@SortMark(OwnSort.Code)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.House))">Hus<span>@SortMark(OwnSort.House)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Weeks))">Vecka<span>@SortMark(OwnSort.Weeks)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Purchased))">Köpt<span>@SortMark(OwnSort.Purchased)</span></th><th style="cursor:pointer;white-space:nowrap;user-select:none" title="Sortera" @onclick="@(() => SortOwn(OwnSort.Price))">Pris<span>@SortMark(OwnSort.Price)</span></th><th></th></tr></thead>
                     <tbody>
                         @foreach (var o in OwnPaged)
                         {
@@ -213,7 +213,6 @@ else
                                 </td>
                                 <td>@o.Share?.House</td>
                                 <td>@(o.Share is null ? "" : string.Join(", ", o.Share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w)))</td>
-                                <td>@((int)o.Category)</td>
                                 <td style="white-space:nowrap">@o.PurchasedOn?.ToString("yyyy-MM-dd")</td>
                                 <td>
                                     @if (selling && !sellSamePrice && o.ShareId is int priceId && sellSelected.Contains(priceId))
@@ -239,7 +238,7 @@ else
                             {
                                 <tr>
                                     <td></td>
-                                    <td colspan="6" style="font-size:0.85em">
+                                    <td colspan="5" style="font-size:0.85em">
                                         Övriga ägare:
                                         @foreach (var x in others)
                                         {
@@ -414,7 +413,7 @@ else
     private List<int> OwnWeeks => member?.Ownerships.Where(o => o.Share != null).SelectMany(o => o.Share!.Weeks.Select(w => w.WeekNumber))
         .Distinct().Order().ToList() ?? [];
 
-    private enum OwnSort { Code, House, Weeks, Category, Purchased, Price }
+    private enum OwnSort { Code, House, Weeks, Purchased, Price }
     private OwnSort ownSort = OwnSort.House;
     private bool ownSortDesc;
 
@@ -440,7 +439,6 @@ else
             {
                 OwnSort.Code => Order(rows, o => o.SearchCode),
                 OwnSort.Weeks => Order(rows, FirstWeek),
-                OwnSort.Category => Order(rows, o => (int)o.Category),
                 // Rows without a date or price go last whatever the direction.
                 OwnSort.Purchased => Then(rows.OrderBy(o => o.PurchasedOn is null), o => o.PurchasedOn),
                 OwnSort.Price => Then(Then(rows.OrderBy(o => o.Price is null && string.IsNullOrWhiteSpace(o.PriceText)), o => o.Price), o => o.PriceText),
