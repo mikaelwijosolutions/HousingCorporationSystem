@@ -14,6 +14,8 @@ public static class Policies
     public const string SystemAdmin = "SystemAdmin";
     /// <summary>Administration pages: Systemadmin or Administratör.</summary>
     public const string Admin = "Admin";
+    /// <summary>Old name for <see cref="Admin"/>, kept so pages written before the change still compile.</summary>
+    public const string Read = Admin;
     public const string Reports = "Reports";
     public const string Export = "Export";
     public const string Integrate = "Integrate";
