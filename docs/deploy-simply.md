@@ -139,7 +139,7 @@ Same setup as the Skumpa project, with two environments:
    | Secret | `DB_CONNECTION_PRODUCTION` | connection string to `wijosolutions_se_db_hcs`. When set, migrations run before each deploy |
    | Secret | `DB_CONNECTION_STAGING` | connection string to `wijosolutions_se_db_hcs_staging` |
 
-   As in Skumpa, the Web Deploy server (`nt38.unoeuro.com`) and user (`wijosolutions.se`) are written in the
+   As in Skumpa, the Web Deploy server (`nt40.unoeuro.com`) and user (`wijosolutions.se`) are written in the
    workflow itself (`MSDEPLOY_SERVER`, `MSDEPLOY_USER` at the top of `.github/workflows/deploy.yml`);
    change them there if the control panel differs.
 
@@ -165,8 +165,8 @@ If the deploy can't find a site, ask simply.com support what Web Deploy site nam
 
 ### Option B: Visual Studio
 
-Open `src/Fjallsatern.Web/Properties/PublishProfiles/Simply.pubxml`, replace `SERVER-FROM-CONTROL-PANEL` and
-`USERNAME-FROM-CONTROL-PANEL`, then **Build > Publish > Simply > Publish**. Visual Studio asks for the password
+Open the profile `Simply` (`src/Fjallsatern.Web/Properties/PublishProfiles/Simply.pubxml`, server `nt40.unoeuro.com`,
+user `wijosolutions.se`), then **Build > Publish > Simply > Publish**. Visual Studio asks for the password
 and stores it in `Simply.pubxml.user`, which git ignores.
 
 ### After the first deploy

@@ -51,7 +51,7 @@ permissions:
 
 env:
   # simply.com Web Deploy server and user, as in Skumpa. Change here if the control panel says otherwise.
-  MSDEPLOY_SERVER: nt38.unoeuro.com
+  MSDEPLOY_SERVER: nt40.unoeuro.com
   MSDEPLOY_USER: wijosolutions.se
   DOTNET_NOLOGO: "true"
 
