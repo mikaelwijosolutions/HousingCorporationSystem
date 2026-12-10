@@ -8,14 +8,14 @@
 @inject IdentityRedirectManager RedirectManager
 @inject ILogger<ResetAuthenticator> Logger
 
-<PageTitle>Reset authenticator key</PageTitle>
+<PageTitle>Återställ autentiseringsappen</PageTitle>
 
 <StatusMessage />
-<h3>Reset authenticator key</h3>
+<h3>Återställ autentiseringsappen</h3>
 <div class="alert alert-warning" role="alert">
     <p>
         <span class="glyphicon glyphicon-warning-sign"></span>
-        <strong>If you reset your authenticator key your authenticator app will not work until you reconfigure it.</strong>
+        <strong>Om du återställer nyckeln slutar appen fungera tills du ställer in den igen.</strong>
     </p>
     <p>
         This process disables 2FA until you verify your authenticator app.
@@ -25,7 +25,7 @@
 <div>
     <form @formname="reset-authenticator" @onsubmit="OnSubmitAsync" method="post">
         <AntiforgeryToken />
-        <button class="btn btn-danger" type="submit">Reset authenticator key</button>
+        <button class="btn btn-danger" type="submit">Återställ nyckeln</button>
     </form>
 </div>
 
@@ -51,7 +51,7 @@
 
         RedirectManager.RedirectToWithStatus(
             "Account/Manage/EnableAuthenticator",
-            "Your authenticator app key has been reset, you will need to configure your authenticator app using the new key.",
+            "Nyckeln är återställd. Ställ in autentiseringsappen med den nya nyckeln.",
             HttpContext);
     }
 }

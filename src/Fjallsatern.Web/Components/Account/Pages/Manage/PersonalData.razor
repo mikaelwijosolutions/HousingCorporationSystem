@@ -6,23 +6,23 @@
 @inject UserManager<ApplicationUser> UserManager
 @inject IdentityRedirectManager RedirectManager
 
-<PageTitle>Personal Data</PageTitle>
+<PageTitle>Personuppgifter</PageTitle>
 
 <StatusMessage />
-<h3>Personal Data</h3>
+<h3>Personuppgifter</h3>
 
 <div class="row">
     <div class="col-md-6">
-        <p>Your account contains personal data that you have given us. This page allows you to download or delete that data.</p>
+        <p>Ditt konto innehåller uppgifter som du har lämnat. Här kan du ladda ner dem eller ta bort ditt konto. Medlemsregistret påverkas inte.</p>
         <p>
-            <strong>Deleting this data will permanently remove your account, and this cannot be recovered.</strong>
+            <strong>Om du tar bort uppgifterna tas ditt konto bort för alltid. Det går inte att ångra.</strong>
         </p>
         <form action="Account/Manage/DownloadPersonalData" method="post">
             <AntiforgeryToken />
-            <button class="btn btn-primary" type="submit">Download</button>
+            <button class="btn btn-primary" type="submit">Ladda ner</button>
         </form>
         <p>
-            <a href="Account/Manage/DeletePersonalData" class="btn btn-danger">Delete</a>
+            <a href="Account/Manage/DeletePersonalData" class="btn btn-danger">Ta bort</a>
         </p>
     </div>
 </div>
