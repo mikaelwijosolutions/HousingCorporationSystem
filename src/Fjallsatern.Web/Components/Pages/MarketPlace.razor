@@ -67,28 +67,53 @@ else
                 @if (newListing is not null && newListing.Kind == kind)
                 {
                     <MudPaper Outlined="true" Class="pa-4 mb-4">
-                        <MudText Typo="Typo.h6">@(kind == ListingKind.Sale ? "Lägg ut andel till salu" : "Lägg ut andel för byte")</MudText>
-                        <MudGrid Spacing="2">
-                            <MudItem xs="12" sm="6">
-                                <MudSelect T="int?" @bind-Value="newListing.ShareId" Label="Andel">
-                                    @foreach (var s in ownShares)
-                                    {
-                                        <MudSelectItem T="int?" Value="s.ShareId">@s.Label</MudSelectItem>
-                                    }
-                                </MudSelect>
+                        <MudText Typo="Typo.h6">@(kind == ListingKind.Sale ? "Lägg ut andelar till salu" : "Lägg ut andelar för byte")</MudText>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-2">
+                            <MudText Typo="Typo.subtitle2">Välj andelar</MudText>
+                            <MudSpacer />
+                            @if (ListableShares.Count > 1)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="SelectAll">Markera alla</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => newListing.Selected.Clear()">Avmarkera</MudButton>
+                            }
+                        </MudStack>
+                        @foreach (var s in ownShares)
+                        {
+                            var already = ListedShareIds.Contains(s.ShareId);
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudCheckBox T="bool" Value="newListing.Selected.Contains(s.ShareId)" Disabled="already"
+                                             ValueChanged="v => ToggleShare(s.ShareId, v)" Label="@($"{s.Label} ({s.SearchCode})")" />
+                                @if (already) { <MudText Typo="Typo.caption" Class="mud-text-secondary">redan utlagd</MudText> }
+                                @if (!newListing.SamePrice && newListing.Selected.Contains(s.ShareId))
+                                {
+                                    <MudTextField T="string" Value="newListing.Prices.GetValueOrDefault(s.ShareId)" ValueChanged="v => newListing.Prices[s.ShareId] = v"
+                                                  Label="@(kind == ListingKind.Sale ? "Pris" : "Mellanskillnad")" MaxLength="60" Margin="Margin.Dense" Style="max-width:220px" />
+                                }
+                            </MudStack>
+                        }
+                        <MudGrid Spacing="2" Class="mt-1">
+                            <MudItem xs="12">
+                                <MudSwitch @bind-Value="newListing.SamePrice" Color="Color.Primary"
+                                           Label="@(newListing.Selected.Count > 1 ? "Samma pris för alla valda andelar" : "Samma pris för alla")" />
                             </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudTextField @bind-Value="newListing.PriceText" MaxLength="60"
-                                              Label="@(kind == ListingKind.Sale ? "Begärt pris" : "Mellanskillnad")"
-                                              HelperText="@(kind == ListingKind.Sale ? "T.ex. 150 000 kr" : "T.ex. Jag betalar 10 000 kr, eller Ingen")" />
-                            </MudItem>
+                            @if (newListing.SamePrice)
+                            {
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField @bind-Value="newListing.PriceText" MaxLength="60"
+                                                  Label="@(kind == ListingKind.Sale ? (newListing.Selected.Count > 1 ? "Begärt pris per andel" : "Begärt pris") : "Mellanskillnad")"
+                                                  HelperText="@(kind == ListingKind.Sale ? "T.ex. 150 000 kr" : "T.ex. Jag betalar 10 000 kr, eller Ingen")" />
+                                </MudItem>
+                            }
                             <MudItem xs="12">
                                 <MudTextField @bind-Value="newListing.Description" Lines="3" MaxLength="1000"
-                                              Label="@(kind == ListingKind.Sale ? "Beskrivning" : "Vad vill du byta till?")" />
+                                              Label="@(kind == ListingKind.Sale ? "Beskrivning" : "Vad vill du byta till?")"
+                                              HelperText="@(newListing.Selected.Count > 1 ? "Samma beskrivning visas på alla valda andelar" : null)" />
                             </MudItem>
                         </MudGrid>
                         <MudStack Row="true" Class="mt-3">
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy || newListing.ShareId is null" OnClick="SaveListing">Lägg ut</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy || newListing.Selected.Count == 0" OnClick="SaveListing">
+                                @(newListing.Selected.Count > 1 ? $"Lägg ut {newListing.Selected.Count} andelar" : "Lägg ut")
+                            </MudButton>
                             <MudButton Variant="Variant.Text" OnClick="() => newListing = null" Disabled="busy">Avbryt</MudButton>
                         </MudStack>
                     </MudPaper>
@@ -305,6 +330,10 @@ else
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "medlem")] public int? ForMember { get; set; }
+    [SupplyParameterFromQuery(Name = "salj")] public int? Sell { get; set; }
+    [SupplyParameterFromQuery(Name = "andel")] public int? ShareParam { get; set; }
+
     private int? memberId;
     private bool isAdmin;
     private string? userName;
@@ -332,9 +361,26 @@ else
     private sealed class NewListing
     {
         public ListingKind Kind { get; set; }
-        public int? ShareId { get; set; }
+        public HashSet<int> Selected { get; } = [];
+        public bool SamePrice { get; set; } = true;
         public string? PriceText { get; set; }
+        public Dictionary<int, string?> Prices { get; } = [];
         public string? Description { get; set; }
+    }
+
+    private HashSet<int> ListedShareIds => listings.Where(l => l.IsMine).Select(l => l.Share.ShareId).ToHashSet();
+    private List<MarketShare> ListableShares => ownShares.Where(s => !ListedShareIds.Contains(s.ShareId)).ToList();
+
+    private void ToggleShare(int shareId, bool on)
+    {
+        if (newListing is null) return;
+        if (on) newListing.Selected.Add(shareId); else newListing.Selected.Remove(shareId);
+    }
+
+    private void SelectAll()
+    {
+        if (newListing is null) return;
+        foreach (var s in ListableShares) newListing.Selected.Add(s.ShareId);
     }
     private NewListing? newListing;
 
@@ -365,7 +411,15 @@ else
         var path = Nav.ToBaseRelativePath(Nav.Uri);
         tab = path.StartsWith("byt-andel", StringComparison.OrdinalIgnoreCase) ? 1
             : path.StartsWith("mina-affarer", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+        // From the member page: ?medlem=12&salj=1&andel=101 opens the sale form for that member (administrators only).
+        if (isAdmin && ForMember is int fm)
+        {
+            await using var db = await Data.OpenAsync();
+            actingFor = await db.Members.AsNoTracking().Where(m => m.Id == fm)
+                .Select(m => new MemberPick(m.Id, m.MemberCode, (m.FirstName + " " + m.LastName).Trim())).SingleOrDefaultAsync();
+        }
         await LoadAsync();
+        if (Sell == 1 && CanAct && ownShares.Count > 0) StartListing(tab == 1 ? ListingKind.Swap : ListingKind.Sale, ShareParam);
     }
 
     private async Task LoadAsync()
@@ -386,18 +440,23 @@ else
                        + interested.Count(l => l.MyInterest is { Status: InterestStatus.Accepted, BuyerConfirmed: false });
     }
 
-    private void StartListing(ListingKind kind)
+    private void StartListing(ListingKind kind, int? shareId = null)
     {
-        var listed = listings.Where(l => l.IsMine).Select(l => l.Share.ShareId).ToHashSet();
-        newListing = new NewListing { Kind = kind, ShareId = ownShares.FirstOrDefault(s => !listed.Contains(s.ShareId))?.ShareId };
+        newListing = new NewListing { Kind = kind };
+        var listable = ListableShares;
+        if (shareId is int id && listable.Any(s => s.ShareId == id)) newListing.Selected.Add(id);
+        else if (listable.Count == 1) newListing.Selected.Add(listable[0].ShareId);
     }
 
     private async Task SaveListing()
     {
-        if (newListing?.ShareId is not int shareId) return;
-        var kind = newListing.Kind;
-        if (await Run(() => Market.CreateListingAsync(ActingId, shareId, kind, newListing.PriceText, newListing.Description, Actor),
-                      kind == ListingKind.Sale ? "Andelen är utlagd till salu." : "Andelen är utlagd för byte."))
+        if (newListing is null || newListing.Selected.Count == 0) return;
+        var n = newListing;
+        var items = ownShares.Where(s => n.Selected.Contains(s.ShareId))
+            .Select(s => (s.ShareId, n.SamePrice ? n.PriceText : n.Prices.GetValueOrDefault(s.ShareId))).ToList();
+        var what = items.Count > 1 ? $"{items.Count} andelar är utlagda" : "Andelen är utlagd";
+        if (await Run(() => Market.CreateListingsAsync(ActingId, items, n.Kind, n.Description, Actor),
+                      n.Kind == ListingKind.Sale ? $"{what} till salu." : $"{what} för byte."))
             newListing = null;
     }
 

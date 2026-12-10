@@ -14,6 +14,7 @@
     <MudTextField @bind-Value="search" Label="Sök namn, ägar-id, ort eller personnummer" Immediate="true" DebounceInterval="300"
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
     <MudSwitch @bind-Value="showFormer" Label="Visa tidigare medlemmar" Color="Color.Primary" />
+    <MudSwitch @bind-Value="onlyBoard" Label="Endast styrelsen" Color="Color.Info" />
     <MudSwitch @bind-Value="onlyReview" Label="Endast att granska" Color="Color.Warning" />
     <MudSpacer />
     <AuthorizeView Policy="@Policies.Reports">
@@ -54,15 +55,16 @@
     private string? search;
     private bool showFormer;
     private bool onlyReview;
+    private bool onlyBoard;
 
-    private MemberFilter Filter => new(search, showFormer, onlyReview);
+    private MemberFilter Filter => new(search, showFormer, onlyReview, onlyBoard);
 
     private IEnumerable<Row> Filtered
     {
         get
         {
             var f = Filter;
-            return (rows ?? []).Where(r => f.Matches(r.Name, r.Code, r.PostalAddress, r.Former, r.NeedsReview, r.PersonalNumber));
+            return (rows ?? []).Where(r => f.Matches(r.Name, r.Code, r.PostalAddress, r.Former, r.NeedsReview, r.PersonalNumber, r.Board));
         }
     }
 
