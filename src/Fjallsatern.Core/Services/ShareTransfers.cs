@@ -136,7 +136,8 @@ public static partial class ShareTransfers
             errors.Add("Andelen får ingen huvudägare (11) som faktureras. Ge den nya ägaren kategori 11.");
         if (errors.Count > 0 || mainRow is null) return new(null, errors, []);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // A swap runs two transfers in one transaction; otherwise this is its own.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
 
         if (buyer is null)
         {
@@ -226,7 +227,7 @@ public static partial class ShareTransfers
         }
 
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return new(buyer.Id, [], markedFormer);
     }
 

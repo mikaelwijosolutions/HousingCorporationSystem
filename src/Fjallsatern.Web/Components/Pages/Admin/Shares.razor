@@ -1,0 +1,121 @@
+@page "/admin/andelar"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+
+<PageTitle>Andelar</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Andelar</MudText>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-4">
+    <MudTextField @bind-Value="search" Label="Sök andel, stuga, vecka eller ägare" Immediate="true" DebounceInterval="300"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="min-width:320px" />
+    <MudSelect T="int?" @bind-Value="house" Label="Stuga" Clearable="true" Placeholder="Alla stugor" Style="max-width:160px">
+        @foreach (var h in houses)
+        {
+            <MudSelectItem T="int?" Value="h">Stuga @h</MudSelectItem>
+        }
+    </MudSelect>
+    <MudSwitch @bind-Value="onlyMarket" Label="Endast till salu eller byte" Color="Color.Primary" />
+    <MudSwitch @bind-Value="onlyAttention" Label="Endast utan huvudägare, pantsatta eller under utredning" Color="Color.Warning" />
+</MudStack>
+
+<MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single">
+    <Columns>
+        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode">
+            <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.Id}")">@context.Item.SearchCode</MudLink></CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.House" Title="Stuga" />
+        <PropertyColumn Property="r => r.WeeksText" Title="Veckor" SortBy="r => r.FirstWeek" />
+        <PropertyColumn Property="r => r.SharePercent" Title="Andel %" Format="0.###" />
+        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainOwner">
+            <CellTemplate>
+                @if (context.Item.MainOwnerId is int mid)
+                {
+                    <MudLink Href="@($"admin/medlemmar/{mid}")">@context.Item.MainOwner</MudLink>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning">@(context.Item.OwnerCount == 0 ? "Ingen ägare" : "Ingen huvudägare")</MudText>
+                }
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.OwnerCount" Title="Ägare" />
+        <TemplateColumn Title="Marknad" SortBy="r => r.Market">
+            <CellTemplate>
+                @if (context.Item.Market.Length > 0) { <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Item.Market</MudChip> }
+            </CellTemplate>
+        </TemplateColumn>
+        <PropertyColumn Property="r => r.PurchasedOn" Title="Köpt" Format="yyyy-MM-dd" />
+        <PropertyColumn Property="r => r.PriceText" Title="Pris" Sortable="false" />
+        <TemplateColumn Title="" Sortable="false">
+            <CellTemplate>
+                @if (context.Item.Pledged) { <MudTooltip Text="Pantsatt"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
+                @if (context.Item.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
+                @if (context.Item.NeedsReview) { <MudTooltip Text="Behöver granskas efter import"><MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" /></MudTooltip> }
+            </CellTemplate>
+        </TemplateColumn>
+    </Columns>
+    <PagerContent><MudDataGridPager T="Row" /></PagerContent>
+</MudDataGrid>
+
+@code {
+    private sealed record Row(int Id, string SearchCode, int House, string WeeksText, int FirstWeek, decimal SharePercent,
+                              int? MainOwnerId, string MainOwner, int OwnerCount, DateOnly? PurchasedOn, string? PriceText,
+                              bool Pledged, bool UnderInvestigation, bool NeedsReview, string SearchText, string Market = "");
+
+    private List<Row>? rows;
+    private List<int> houses = [];
+    private string? search;
+    private int? house;
+    private bool onlyAttention;
+    private bool onlyMarket;
+
+    private IEnumerable<Row> Filtered
+    {
+        get
+        {
+            IEnumerable<Row> q = rows ?? [];
+            if (house is int h) q = q.Where(r => r.House == h);
+            if (onlyMarket) q = q.Where(r => r.Market.Length > 0);
+            if (onlyAttention) q = q.Where(r => r.MainOwnerId is null || r.Pledged || r.UnderInvestigation || r.NeedsReview);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var terms = search.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                q = q.Where(r => terms.All(t => r.SearchText.Contains(t, StringComparison.CurrentCultureIgnoreCase)));
+            }
+            return q;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        var shares = await db.Shares.AsNoTracking()
+            .Include(s => s.Weeks)
+            .Include(s => s.Ownerships).ThenInclude(o => o.Member)
+            .OrderBy(s => s.House).ThenBy(s => s.SearchCode)
+            .AsSplitQuery()
+            .ToListAsync();
+        var market = await ShareMarket.LiveByShareAsync(db);
+        rows = shares.Select(s => ToRow(s) with { Market = market.TryGetValue(s.Id, out var l) ? MarketText(l) : "" }).ToList();
+        houses = rows.Select(r => r.House).Distinct().Order().ToList();
+    }
+
+    public static string MarketText(ShareListing l) =>
+        (l.Kind == ListingKind.Sale ? "Till salu" : "Byte") + (l.Status == ListingStatus.Reserved ? ", reserverad" : "")
+        + (l.PriceText is null ? "" : $" · {l.PriceText}");
+
+    private static Row ToRow(Share s)
+    {
+        var weeks = s.Weeks.Select(w => w.WeekNumber).Order().ToList();
+        var owners = s.Ownerships.Where(o => o.Category != OwnerCategory.Excluded).ToList();
+        var main = owners.FirstOrDefault(o => o.Category == OwnerCategory.Invoiced)
+                   ?? owners.FirstOrDefault(o => o.Category == OwnerCategory.Arrival);
+        var text = string.Join(' ', new[] { s.SearchCode, $"stuga {s.House}", string.Join(' ', weeks.Select(w => $"v{w} vecka {w}")) }
+            .Concat(s.Ownerships.Select(o => $"{o.Member?.FirstName} {o.Member?.LastName} {o.Member?.MemberCode}")));
+        return new Row(s.Id, s.SearchCode, s.House, string.Join(", ", weeks), weeks.FirstOrDefault(), s.SharePercent,
+            main?.MemberId, main?.Member?.FullName ?? "", owners.Select(o => o.MemberId).Distinct().Count(),
+            main?.PurchasedOn, main?.PriceText,
+            s.Ownerships.Any(o => o.IsPledged), s.Ownerships.Any(o => o.UnderInvestigation), s.Ownerships.Any(o => o.NeedsReview), text);
+    }
+}
