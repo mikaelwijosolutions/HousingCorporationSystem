@@ -25,13 +25,51 @@
     {
         <MudGrid Class="mt-2">
             <MudItem xs="6" sm="3"><MudDatePicker Label="Förfallodag" Date="due" DateChanged="d => due = d" ReadOnly="!canWrite" /></MudItem>
-            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.PricePerWeek" Label="Pris per vecka (kr)" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="6" sm="3">
+                <MudStack Row="true" AlignItems="AlignItems.End" Spacing="1">
+                    <MudNumericField Value="fee.PricePerWeek" Label="Pris per vecka (kr)" Format="N0" ReadOnly="true" />
+                    @if (canWrite)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="OpenPriceChange">Ändra</MudButton>
+                    }
+                </MudStack>
+            </MudItem>
             <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Förmögenhet Fv (kr)" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="6" sm="3" />
             <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee1" Label="Påminnelse 1" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee2" Label="Påminnelse 2" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee3" Label="Påminnelse 3" ReadOnly="!canWrite" /></MudItem>
         </MudGrid>
+        @if (canWrite && priceChangeOpen)
+        {
+            <MudPaper Outlined="true" Class="pa-4 mt-4">
+                <MudText Typo="Typo.h6">Ändra veckopris</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    Det nya priset gäller från det år du väljer och alla senare år. Tidigare år behåller sitt pris.
+                    Betalda fakturor ändras aldrig.
+                </MudText>
+                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
+                    <MudNumericField T="decimal" @bind-Value="newPrice" Label="Nytt pris per vecka (kr)" Min="0" Format="N0" Style="max-width:200px" />
+                    <MudSelect T="int" Value="fromYear" ValueChanged="SelectFromYear" Label="Gäller från år" Style="max-width:160px">
+                        @foreach (var y in fromYearChoices) { <MudSelectItem Value="y">@y</MudSelectItem> }
+                    </MudSelect>
+                </MudStack>
+                @if (unpaidFrom > 0 || paidFrom > 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                        Det finns redan @(paidFrom + unpaidFrom) fakturor från @fromYear och framåt (@paidFrom betalda, @unpaidFrom obetalda).
+                    </MudAlert>
+                    @if (unpaidFrom > 0)
+                    {
+                        <MudCheckBox T="bool" @bind-Value="recalculateUnpaid" Label="@RecalcLabel" />
+                    }
+                }
+                <MudStack Row="true" Class="mt-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ChangePrice">Spara nytt pris</MudButton>
+                    <MudButton Variant="Variant.Text" OnClick="() => priceChangeOpen = false">Avbryt</MudButton>
+                </MudStack>
+            </MudPaper>
+        }
         @if (canWrite)
         {
             <MudStack Row="true" Class="mt-4">
@@ -124,6 +162,47 @@
         await db.SaveChangesAsync();
         years.Insert(0, next);
         await SelectYear(next);
+    }
+
+    private bool priceChangeOpen;
+    private decimal newPrice;
+    private int fromYear;
+    private List<int> fromYearChoices = [];
+    private bool recalculateUnpaid;
+    private int paidFrom, unpaidFrom;
+    private string RecalcLabel => $"Räkna om de {unpaidFrom} obetalda fakturorna med det nya priset";
+
+    private async Task OpenPriceChange()
+    {
+        if (fee is null) return;
+        newPrice = fee.PricePerWeek;
+        recalculateUnpaid = false;
+        var next = years.DefaultIfEmpty(DateTime.Today.Year - 1).Max() + 1;
+        fromYearChoices = years.Append(next).Distinct().OrderBy(y => y).ToList();
+        priceChangeOpen = true;
+        await SelectFromYear(year);
+    }
+
+    private async Task SelectFromYear(int y)
+    {
+        fromYear = y;
+        await using var db = await Data.OpenAsync();
+        (paidFrom, unpaidFrom) = await Invoices.CountInvoicesFromAsync(db, y);
+        if (unpaidFrom == 0) recalculateUnpaid = false;
+    }
+
+    private async Task ChangePrice()
+    {
+        if (!canWrite) return;
+        if (newPrice < 0) { Snackbar.Add("Priset kan inte vara negativt.", Severity.Warning); return; }
+        await using var db = await Data.OpenAsync();
+        var result = await Invoices.ChangePricePerWeekAsync(db, fromYear, newPrice, recalculateUnpaid);
+        var msg = $"Veckopriset är nu {newPrice:N0} kr från {fromYear}.";
+        if (result.InvoicesRecalculated > 0) msg += $" {result.InvoicesRecalculated} obetalda fakturor räknades om.";
+        Snackbar.Add(msg, Severity.Success);
+        priceChangeOpen = false;
+        years = await db.FeeYears.OrderByDescending(f => f.Year).Select(f => f.Year).ToListAsync();
+        await SelectYear(year);
     }
 
     private async Task SaveFee()
