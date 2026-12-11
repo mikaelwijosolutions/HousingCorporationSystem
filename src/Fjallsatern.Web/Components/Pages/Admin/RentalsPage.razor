@@ -161,16 +161,30 @@
 
     <MudTabPanel Text="Uthyrningsuppdrag">
         <MudText Typo="Typo.body2" Class="mb-3" Style="max-width: 52rem">
-            Veckor som ägare har lagt ut för uthyrning under Mina sidor. De visas på sidan Hyr en vecka tills de hyrs ut eller ägaren tar
-            tillbaka dem. Föreningens egna veckor (kategori 22) visas alltid och behöver inget uppdrag.
+            Bara veckor som ligger här som utlagda visas på sidan Hyr en vecka. Ägare lägger ut sina veckor under Mina sidor;
+            föreningens egna veckor (kategori 22) och andra veckor lägger du ut här. En vecka ligger kvar tills den hyrs ut eller tas bort.
         </MudText>
+        <MudPaper Class="pa-4 mb-4" Outlined="true">
+            <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap" Spacing="3">
+                <MudNumericField T="int" @bind-Value="offerHouse" Label="Stuga" Min="1" Max="200" Style="max-width: 7rem" />
+                <MudNumericField T="int" @bind-Value="offerWeek" Label="Vecka" Min="1" Max="53" Style="max-width: 7rem" />
+                <MudNumericField T="int" @bind-Value="offerYear" Label="År" Min="2020" Max="2100" Style="max-width: 8rem" />
+                <MudTextField @bind-Value="offerNote" Label="Anteckning (visas bara här)" MaxLength="500" Style="min-width: 14rem" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="OfferOneAsync">Lägg ut veckan</MudButton>
+            </MudStack>
+            <MudDivider Class="my-3" />
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3">
+                <MudText Typo="Typo.body2">Lägg ut alla föreningens egna veckor för år @offerYear som inte redan är utlagda, uthyrda eller har anmäld ankomst.</MudText>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy" OnClick="OfferAssociationAsync">Lägg ut föreningens veckor @offerYear</MudButton>
+            </MudStack>
+        </MudPaper>
         @if (offers is null)
         {
             <MudProgressCircular Indeterminate="true" />
         }
         else if (offers.Count == 0)
         {
-            <MudAlert Severity="Severity.Info">Inga ägare har lagt ut veckor för uthyrning.</MudAlert>
+            <MudAlert Severity="Severity.Info">Inga veckor är utlagda för uthyrning, så sidan Hyr en vecka visar inga veckor.</MudAlert>
         }
         else
         {
@@ -227,6 +241,10 @@
     private bool showClosed;
     private bool busy;
     private int pendingCount;
+    private int offerHouse = 1;
+    private int offerWeek = 1;
+    private int offerYear = ArrivalText.Today().Year + 1;
+    private string? offerNote;
 
     protected override async Task OnInitializedAsync()
     {
@@ -305,6 +323,37 @@
         try
         {
             await using (var db = await Data.OpenAsync()) await RentalService.SetPaidAsync(db, requestId, paidOn);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task OfferOneAsync()
+    {
+        busy = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var id = await RentalService.FindShareWeekAsync(db, offerHouse, offerWeek);
+            if (id is null) { Snackbar.Add($"Stuga {offerHouse} har ingen vecka {offerWeek} i registret.", Severity.Error); return; }
+            await RentalService.OfferAsync(db, id.Value, offerYear, offerNote, await MeAsync(), ArrivalText.Today());
+            Snackbar.Add($"Stuga {offerHouse} vecka {offerWeek} {offerYear} är utlagd och syns på Hyr en vecka.", Severity.Success);
+            offerNote = null;
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task OfferAssociationAsync()
+    {
+        busy = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            var n = await RentalService.OfferAssociationWeeksAsync(db, offerYear, await MeAsync(), ArrivalText.Today());
+            Snackbar.Add(n == 0 ? $"Inga fler av föreningens veckor {offerYear} att lägga ut." : $"{n} av föreningens veckor {offerYear} är utlagda.",
+                         n == 0 ? Severity.Info : Severity.Success);
             await LoadAsync();
         }
         finally { busy = false; }
