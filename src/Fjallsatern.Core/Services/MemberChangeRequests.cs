@@ -4,20 +4,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fjallsatern.Core.Services;
 
-/// <summary>The contact details a member can change themselves on Mina sidor.</summary>
-public sealed record ContactDetails(string? CareOf, string? StreetAddress, string? PostalAddress,
+/// <summary>The name and contact details a member can change themselves on Mina sidor (not c/o: Mikael, 2026-12-11).</summary>
+public sealed record ContactDetails(string? FirstName, string? LastName, string? StreetAddress, string? PostalAddress,
                                     string? Email, string? Phone, string? MobilePhone)
 {
-    public static ContactDetails Of(Member m) => new(m.CareOf, m.StreetAddress, m.PostalAddress, m.Email, m.Phone, m.MobilePhone);
-    public static ContactDetails Of(MemberChangeRequest r) => new(r.CareOf, r.StreetAddress, r.PostalAddress, r.Email, r.Phone, r.MobilePhone);
+    public static ContactDetails Of(Member m) =>
+        new ContactDetails(m.FirstName, m.LastName, m.StreetAddress, m.PostalAddress, m.Email, m.Phone, m.MobilePhone).Cleaned();
+    public static ContactDetails Of(MemberChangeRequest r) =>
+        new(r.FirstName, r.LastName, r.StreetAddress, r.PostalAddress, r.Email, r.Phone, r.MobilePhone);
 
     /// <summary>Trimmed, with empty values as null.</summary>
-    public ContactDetails Cleaned() => new(C(CareOf), C(StreetAddress), C(PostalAddress), C(Email), C(Phone), C(MobilePhone));
+    public ContactDetails Cleaned() =>
+        new(C(FirstName), C(LastName), C(StreetAddress), C(PostalAddress), C(Email), C(Phone), C(MobilePhone));
 
     /// <summary>Each field with its Swedish label, in form order.</summary>
     public IEnumerable<(string Label, string? Value)> Fields()
     {
-        yield return ("c/o", CareOf);
+        yield return ("Förnamn", FirstName);
+        yield return ("Efternamn", LastName);
         yield return ("Gatuadress", StreetAddress);
         yield return ("Postnummer och ort", PostalAddress);
         yield return ("E-post", Email);
@@ -124,7 +128,8 @@ public static class MemberChangeRequests
         if (Validate(wanted) is { Count: > 0 } errors) return errors;
 
         // The member's fields change here, so the change log gets one row per field (old → new) automatically.
-        member.CareOf = wanted.CareOf;
+        member.FirstName = wanted.FirstName ?? "";
+        member.LastName = wanted.LastName ?? "";
         member.StreetAddress = wanted.StreetAddress;
         member.PostalAddress = wanted.PostalAddress;
         member.Email = wanted.Email;
@@ -162,7 +167,9 @@ public static class MemberChangeRequests
     {
         var errors = new List<string>();
         void Max(string label, string? v, int max) { if (v?.Length > max) errors.Add($"{label} får vara högst {max} tecken."); }
-        Max("c/o", d.CareOf, 60);
+        if (d.FirstName is null && d.LastName is null) errors.Add("Ange förnamn eller efternamn.");
+        Max("Förnamn", d.FirstName, 60);
+        Max("Efternamn", d.LastName, 60);
         Max("Gatuadress", d.StreetAddress, 60);
         Max("Postnummer och ort", d.PostalAddress, 60);
         Max("E-post", d.Email, 100);
@@ -175,7 +182,8 @@ public static class MemberChangeRequests
 
     private static void Copy(ContactDetails d, MemberChangeRequest r)
     {
-        r.CareOf = d.CareOf;
+        r.FirstName = d.FirstName;
+        r.LastName = d.LastName;
         r.StreetAddress = d.StreetAddress;
         r.PostalAddress = d.PostalAddress;
         r.Email = d.Email;

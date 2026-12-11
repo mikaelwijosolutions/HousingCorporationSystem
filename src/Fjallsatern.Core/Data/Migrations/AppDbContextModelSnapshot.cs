@@ -621,10 +621,6 @@ namespace Fjallsatern.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    b.Property<string>("CareOf")
-                        .HasMaxLength(60)
-                        .HasColumnType("varchar(60)");
-
                     b.Property<DateTime?>("DecidedAtUtc")
                         .HasColumnType("datetime(6)");
 
@@ -639,6 +635,14 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Property<string>("Email")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
+
+                    b.Property<string>("FirstName")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<string>("LastName")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
 
                     b.Property<int>("MemberId")
                         .HasColumnType("int");
