@@ -304,7 +304,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasOne(r => r.Member).WithMany().HasForeignKey(r => r.MemberId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.MemberId, r.Status });
             e.HasIndex(r => new { r.Status, r.RequestedAtUtc });
-            e.Property(r => r.CareOf).HasMaxLength(60);
+            e.Property(r => r.FirstName).HasMaxLength(60);
+            e.Property(r => r.LastName).HasMaxLength(60);
             e.Property(r => r.StreetAddress).HasMaxLength(60);
             e.Property(r => r.PostalAddress).HasMaxLength(60);
             e.Property(r => r.Email).HasMaxLength(100);

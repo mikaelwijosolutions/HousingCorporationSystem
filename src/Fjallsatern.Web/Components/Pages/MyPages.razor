@@ -49,7 +49,10 @@ else
                     </MudAlert>
                 }
                 <MudForm @ref="form" ReadOnly="!canEdit">
-                    <MudTextField @bind-Value="edit.CareOf" Label="c/o" MaxLength="60" />
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
+                    </MudGrid>
                     <MudTextField @bind-Value="edit.StreetAddress" Label="Gatuadress" MaxLength="60" />
                     <MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" />
                     <MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100"
@@ -192,7 +195,8 @@ else
 
     private sealed class ContactEdit
     {
-        public string? CareOf { get; set; }
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
         public string? StreetAddress { get; set; }
         public string? PostalAddress { get; set; }
         public string? Email { get; set; }
@@ -274,7 +278,7 @@ else
         var c = request is { Status: ChangeRequestStatus.Pending } p ? ContactDetails.Of(p) : ContactDetails.Of(member!);
         edit = new ContactEdit
         {
-            CareOf = c.CareOf, StreetAddress = c.StreetAddress, PostalAddress = c.PostalAddress,
+            FirstName = c.FirstName, LastName = c.LastName, StreetAddress = c.StreetAddress, PostalAddress = c.PostalAddress,
             Email = c.Email, Phone = c.Phone, MobilePhone = c.MobilePhone,
         };
     }
@@ -291,7 +295,13 @@ else
             if (direct)
             {
                 var m = await db.Members.SingleAsync();
-                m.CareOf = Clean(edit.CareOf);
+                if (Clean(edit.FirstName) is null && Clean(edit.LastName) is null)
+                {
+                    Snackbar.Add("Ange förnamn eller efternamn.", Severity.Warning);
+                    return;
+                }
+                m.FirstName = Clean(edit.FirstName) ?? "";
+                m.LastName = Clean(edit.LastName) ?? "";
                 m.StreetAddress = Clean(edit.StreetAddress);
                 m.PostalAddress = Clean(edit.PostalAddress);
                 m.Email = Clean(edit.Email);
@@ -304,7 +314,7 @@ else
             else
             {
                 var errors = await MemberChangeRequests.SubmitAsync(db,
-                    new ContactDetails(edit.CareOf, edit.StreetAddress, edit.PostalAddress, edit.Email, edit.Phone, edit.MobilePhone),
+                    new ContactDetails(edit.FirstName, edit.LastName, edit.StreetAddress, edit.PostalAddress, edit.Email, edit.Phone, edit.MobilePhone),
                     member.FullName);
                 if (errors.Count > 0)
                 {

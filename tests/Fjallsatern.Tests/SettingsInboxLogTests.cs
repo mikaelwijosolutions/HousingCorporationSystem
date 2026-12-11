@@ -164,7 +164,7 @@ public class ChangeRequestTests
         {
             m.Actor = "Anna A";
             var errors = await MemberChangeRequests.SubmitAsync(m,
-                new ContactDetails(null, " Storgatan 1 ", null, "anna@example.com", null, null), "Anna A");
+                new ContactDetails("Anna", "A", " Storgatan 1 ", null, "anna@example.com", null, null), "Anna A");
             Assert.Empty(errors);
             Assert.Equal(ChangeRequestStatus.Pending, (await MemberChangeRequests.LatestOwnAsync(m))!.Status);
             Assert.Equal(0, await MemberChangeRequests.CountPendingAsync(m));
@@ -203,14 +203,16 @@ public class ChangeRequestTests
         using var t = new TestDb();
         await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
         {
-            Assert.NotEmpty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails(null, null, null, null, null, null), "Anna A"));
-            Assert.Empty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails(null, null, null, null, "0684-1", null), "Anna A"));
+            Assert.NotEmpty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails("Anna", "A", null, null, null, null, null), "Anna A"));
+            Assert.Empty(await MemberChangeRequests.SubmitAsync(m, new ContactDetails("Annika", "A", null, null, null, "0684-1", null), "Anna A"));
         }
         await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
         {
             var id = Assert.Single(await MemberChangeRequests.ListAsync(db, false)).Request.Id;
             Assert.Empty(await MemberChangeRequests.RejectAsync(db, id, "Fel nummer", "admin@x.se"));
-            Assert.Null((await db.Members.SingleAsync(x => x.Id == t.AnnaId)).Phone);
+            var anna = await db.Members.SingleAsync(x => x.Id == t.AnnaId);
+            Assert.Null(anna.Phone);
+            Assert.Equal("Anna", anna.FirstName);
         }
         await using var own = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
         var latest = await MemberChangeRequests.LatestOwnAsync(own);

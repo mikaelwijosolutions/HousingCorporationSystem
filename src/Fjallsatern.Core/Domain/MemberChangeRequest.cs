@@ -14,7 +14,8 @@ public class MemberChangeRequest
     public int MemberId { get; set; }
     public Member? Member { get; set; }
 
-    public string? CareOf { get; set; }
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
     public string? StreetAddress { get; set; }
     public string? PostalAddress { get; set; }
     public string? Email { get; set; }
