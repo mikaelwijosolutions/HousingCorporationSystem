@@ -29,98 +29,41 @@ else
 
     <MudGrid>
         <MudItem xs="12" md="5" lg="4">
-            <MudPaper Class="pa-4">
-                <MudStack Row="true" AlignItems="AlignItems.Center">
-                    <MudText Typo="Typo.h6">Uppgifter</MudText>
-                    <MudSpacer />
-                    @if (canWrite && edit is null)
-                    {
-                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Edit" OnClick="StartEdit">Redigera</MudButton>
-                    }
-                </MudStack>
-                @if (edit is not null)
-                {
-                    <MudGrid Spacing="2" Class="mt-1">
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.MemberCode" Label="Ägar-id" MaxLength="20" /></MudItem>
-                        @if (edit.IncludeSensitive)
-                        {
-                            <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.PersonalNumber" Label="Personnummer" HelperText="ÅÅMMDD-NNNN" /></MudItem>
-                        }
-                        <MudItem xs="12"><MudTextField @bind-Value="edit.CareOf" Label="c/o" MaxLength="60" /></MudItem>
-                        <MudItem xs="12"><MudTextField @bind-Value="edit.StreetAddress" Label="Adress" MaxLength="60" /></MudItem>
-                        <MudItem xs="12"><MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
-                        <MudItem xs="12"><MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100" /></MudItem>
-                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" /></MudItem>
-                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.WorkPhone" Label="Arbete" MaxLength="30" /></MudItem>
-                        <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
-                        @if (edit.IncludeSensitive)
-                        {
-                            <MudItem xs="12"><MudTextField @bind-Value="edit.BankAccount" Label="Konto" /></MudItem>
-                        }
-                        <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsBoardMember" Label="Sitter i styrelsen" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsFormer" Label="Tidigare medlem" /></MudItem>
-                        @if (!edit.IncludeSensitive)
-                        {
-                            <MudItem xs="12"><MudText Typo="Typo.caption">Personnummer och konto kan bara ändras av Systemadmin.</MudText></MudItem>
-                        }
-                        <MudItem xs="12">
-                            <MudStack Row="true">
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="busy">Spara</MudButton>
-                                <MudButton Variant="Variant.Text" OnClick="CancelEdit" Disabled="busy">Avbryt</MudButton>
-                            </MudStack>
-                        </MudItem>
-                    </MudGrid>
-                }
-                else
-                {
-                    <MudSimpleTable Dense="true" Bordered="false">
-                        <tbody>
-                            <tr><td>Personnummer</td><td>@personalNumber</td></tr>
-                            <tr><td>c/o</td><td>@member.CareOf</td></tr>
-                            <tr><td>Adress</td><td>@member.StreetAddress<br />@member.PostalAddress</td></tr>
-                            <tr><td>E-post</td><td>@member.Email</td></tr>
-                            <tr><td>Telefon</td><td>@member.Phone</td></tr>
-                            <tr><td>Arbete</td><td>@member.WorkPhone</td></tr>
-                            <tr><td>Mobil</td><td>@member.MobilePhone</td></tr>
-                            <tr><td>Konto</td><td>@(isAdmin ? bankAccount : member.BankAccountEncrypted is null ? "" : "••••")</td></tr>
-                            <tr><td>Styrelsen</td><td>@(member.IsBoardMember ? "Ja" : "Nej")</td></tr>
-                            <tr>
-                                <td>Externt kund-ID (Spiris)</td>
-                                <td>
-                                    @if (member.SpirisCustomerId is null)
-                                    {
-                                        <span class="mud-text-secondary">Inte kopplad</span>
-                                    }
-                                    else
-                                    {
-                                        <span>Kundnr @(member.SpirisCustomerNumber ?? "–")</span><br />
-                                        <span style="font-family:monospace;font-size:0.8rem;word-break:break-all">@member.SpirisCustomerId</span>
-                                    }
-                                    @if (isAdmin && !spirisEditing)
-                                    {
-                                        <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till kund i Spiris"
-                                                       OnClick="() => { spirisEditing = true; spirisNumber = member.SpirisCustomerNumber; }" />
-                                        @if (member.SpirisCustomerId is not null)
-                                        {
-                                            <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Size="Size.Small" Title="Ta bort kopplingen" OnClick="UnlinkSpiris" Disabled="busy" />
-                                        }
-                                    }
-                                    @if (spirisEditing)
-                                    {
-                                        <MudStack Row="true" AlignItems="AlignItems.Center">
-                                            <MudTextField @bind-Value="spirisNumber" Placeholder="Kundnummer i Spiris" Margin="Margin.Dense" Style="max-width:200px" />
-                                            <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Primary" OnClick="LinkSpiris" Disabled="busy" />
-                                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => spirisEditing = false" Disabled="busy" />
-                                        </MudStack>
-                                    }
-                                </td>
-                            </tr>
-                        </tbody>
-                    </MudSimpleTable>
-                }
-            </MudPaper>
+            <MemberDetailsCard Member="member" Staff="true" OnSaved="LoadAsync">
+                <ExtraRows>
+                    <tr>
+                        <td>Externt kund-ID (Spiris)</td>
+                        <td>
+                            @if (member.SpirisCustomerId is null)
+                            {
+                                <span class="mud-text-secondary">Inte kopplad</span>
+                            }
+                            else
+                            {
+                                <span>Kundnr @(member.SpirisCustomerNumber ?? "–")</span><br />
+                                <span style="font-family:monospace;font-size:0.8rem;word-break:break-all">@member.SpirisCustomerId</span>
+                            }
+                            @if (isAdmin && !spirisEditing)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.Link" Size="Size.Small" Title="Koppla till kund i Spiris"
+                                               OnClick="() => { spirisEditing = true; spirisNumber = member.SpirisCustomerNumber; }" />
+                                @if (member.SpirisCustomerId is not null)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Filled.LinkOff" Size="Size.Small" Title="Ta bort kopplingen" OnClick="UnlinkSpiris" Disabled="busy" />
+                                }
+                            }
+                            @if (spirisEditing)
+                            {
+                                <MudStack Row="true" AlignItems="AlignItems.Center">
+                                    <MudTextField @bind-Value="spirisNumber" Placeholder="Kundnummer i Spiris" Margin="Margin.Dense" Style="max-width:200px" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Primary" OnClick="LinkSpiris" Disabled="busy" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => spirisEditing = false" Disabled="busy" />
+                                </MudStack>
+                            }
+                        </td>
+                    </tr>
+                </ExtraRows>
+            </MemberDetailsCard>
 
             @if (canWrite)
             {
@@ -348,7 +291,6 @@ else
                                 <MudItem xs="6"><MudTextField @bind-Value="coOwner.PersonalNumber" Label="Personnummer" HelperText="Behövs för BankID-inloggning" /></MudItem>
                                 <MudItem xs="6"><MudTextField @bind-Value="coOwner.Email" Label="E-post" InputType="InputType.Email" MaxLength="100" /></MudItem>
                                 <MudItem xs="6"><MudTextField @bind-Value="coOwner.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
-                                <MudItem xs="6"><MudTextField @bind-Value="coOwner.CareOf" Label="c/o" MaxLength="60" /></MudItem>
                                 <MudItem xs="6"><MudTextField @bind-Value="coOwner.StreetAddress" Label="Gatuadress" MaxLength="60" /></MudItem>
                                 <MudItem xs="6"><MudTextField @bind-Value="coOwner.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
                             </MudGrid>
@@ -377,9 +319,6 @@ else
     private bool canWrite;
     private IReadOnlySet<string> grantable = new HashSet<string>();
     private bool busy;
-    private string? personalNumber;
-    private string? bankAccount;
-    private MemberEdit? edit;
 
     private StaffUsers.StaffUser? account;
     private bool spirisEditing;
@@ -570,54 +509,8 @@ else
                 .GroupBy(x => x.ShareId)
                 .ToDictionary(g => g.Key, g => g.Select(x => new OtherOwner(x.MemberId, $"{x.FirstName} {x.LastName}".Trim(), x.Category)).ToList());
         }
-        if (member is not null && canWrite)
-        {
-            personalNumber = Protector.DecryptForDisplay(member.PersonalNumberEncrypted) ?? "(saknas)";
-            bankAccount = isAdmin ? Protector.DecryptForDisplay(member.BankAccountEncrypted) : null;
-            await AuditAsync("viewed");
-        }
         logVersion++;
         loaded = true;
-    }
-
-    private async Task AuditAsync(string what) =>
-        Logger.LogInformation("Audit: {User} {What} personnummer and account of member {MemberId}",
-                              (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name, what, member?.Id);
-
-    private async Task StartEdit()
-    {
-        if (!canWrite || member is null) return;
-        if (isAdmin) await AuditAsync("opened for editing");
-        edit = MemberEdit.From(member, isAdmin ? Protector : null);
-    }
-
-    private void CancelEdit() => edit = null;
-
-    private async Task Save()
-    {
-        if (edit is null || member is null) return;
-        // Checked again here: the button is hidden, but the circuit could still call this.
-        var user = (await Auth.GetAuthenticationStateAsync()).User;
-        if (!Roles.IsAdministrator(user.IsInRole)) return;
-        edit.IncludeSensitive = user.IsInRole(Roles.SystemAdmin);
-        busy = true;
-        try
-        {
-            await using var db = await Data.OpenAsync();
-            var errors = await MemberEditing.SaveAsync(db, Protector, member.Id, edit);
-            if (errors.Count > 0)
-            {
-                foreach (var e in errors) Snackbar.Add(e, Severity.Error);
-                return;
-            }
-            Logger.LogInformation("Audit: {User} changed member {MemberId}", user.Identity?.Name, member.Id);
-            Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
-            edit = null;
-            personalNumber = null;
-            bankAccount = null;
-            await LoadAsync();
-        }
-        finally { busy = false; }
     }
 
     private void StartCoOwner(int shareId)
@@ -629,7 +522,7 @@ else
         coOwner = new CoOwnerRequest
         {
             LastName = member?.LastName ?? "",
-            CareOf = member?.CareOf, StreetAddress = member?.StreetAddress, PostalAddress = member?.PostalAddress,
+            StreetAddress = member?.StreetAddress, PostalAddress = member?.PostalAddress,
         };
     }
 
