@@ -34,7 +34,7 @@
                     }
                 </MudStack>
             </MudItem>
-            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Förmögenhet Fv (kr)" ReadOnly="!canWrite" /></MudItem>
+            <MudItem xs="6" sm="3"><MudNumericField @bind-Value="fee.WealthBase" Label="Fv, förmögenhetsvärde per stuga (kr)" HelperText="Från Access. Används inte: förmögenhetsskatten är slopad." ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="6" sm="3" />
             <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee1" Label="Påminnelse 1" ReadOnly="!canWrite" /></MudItem>
             <MudItem xs="4" sm="2"><MudNumericField @bind-Value="fee.ReminderFee2" Label="Påminnelse 2" ReadOnly="!canWrite" /></MudItem>

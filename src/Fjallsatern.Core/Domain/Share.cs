@@ -10,6 +10,10 @@ public class Share
     /// <summary>The 10-digit house+weeks code (Sök) that Access uses to link owners to shares.</summary>
     public string SearchCode { get; set; } = "";
 
+    /// <summary>
+    /// Andelsprocent: the share's part of its cabin, which is the bostadsrätt (stadgarna § 2, § 22). It is the weeks'
+    /// value points / the cabin's points (895), so each cabin sums to 100 %. Not a part of the association.
+    /// </summary>
     public decimal SharePercent { get; set; }
     public int WeekCount { get; set; }
 
