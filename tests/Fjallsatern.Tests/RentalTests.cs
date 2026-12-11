@@ -40,6 +40,8 @@ public class RentalTests
         anna.PersonalNumberLookup = Protector.PersonalNumberLookup("19680202-0575");
         anna.Email = "anna@example.se";
         await db.SaveChangesAsync();
+        // Only weeks put out for rental are public: put the association's out for 2027.
+        Assert.Equal(2, await RentalService.OfferAssociationWeeksAsync(db, 2027, "admin", Today));
         return (a.Id, b.Id, c.Id);
     }
 
@@ -51,15 +53,20 @@ public class RentalTests
     };
 
     [Fact]
-    public async Task Public_list_has_association_weeks_and_open_offers_only()
+    public async Task Public_list_has_only_weeks_put_out_for_rental()
     {
         using var t = new TestDb();
         var (anna2, assoc2, assoc3) = await SeedAsync(t);
         await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
 
-        var keys = (await RentalService.GetAvailableAsync(staff, Today)).Select(w => w.Key).ToList();
-        Assert.Contains($"{assoc2}:2027", keys);
-        Assert.Contains($"{assoc3}:2027", keys);
+        var available = await RentalService.GetAvailableAsync(staff, Today);
+        var keys = available.Select(w => w.Key).ToList();
+        Assert.Equal([$"{assoc2}:2027", $"{assoc3}:2027"], keys);
+        Assert.All(available, w => Assert.True(w.AssociationWeek));
+        // The association's weeks of 2028 are not put out, so they are not shown (they are within the horizon).
+        Assert.DoesNotContain(keys, k => k.EndsWith(":2028"));
+        // Putting them out again adds nothing.
+        Assert.Equal(0, await RentalService.OfferAssociationWeeksAsync(staff, 2027, "admin", Today));
         Assert.DoesNotContain(keys, k => k.StartsWith($"{anna2}:"));
 
         // Anna puts her week out; then it is listed, and gone again when she takes it back.
@@ -198,7 +205,7 @@ public class RentalTests
             Assert.Empty(await anna.RentalRequests.ToListAsync());
         }
 
-        Assert.Equal(RentalOfferStatus.Rented, (await staff.RentalOffers.SingleAsync()).Status);
+        Assert.Equal(RentalOfferStatus.Rented, (await staff.RentalOffers.SingleAsync(o => o.ShareWeekId == anna2)).Status);
         Assert.DoesNotContain(await RentalService.GetAvailableAsync(staff, Today), w => w.ShareWeekId == anna2);
 
         // The second request for the same week can't be approved, and the list says why.

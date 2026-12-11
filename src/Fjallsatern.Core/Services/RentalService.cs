@@ -72,7 +72,8 @@ public static class RentalService
     public const string GdprVersion = "2026-12";
 
     /// <summary>
-    /// Weeks that can be requested: the association's own weeks and owners' open offers, from tomorrow and
+    /// Weeks that can be requested: only open offers (uthyrningsuppdrag), from owners or for the association's own
+    /// weeks, from tomorrow and
     /// <see cref="HorizonDays"/> ahead, minus weeks already rented out or where someone has said they are coming.
     /// Needs a staff context; returns nothing about owners.
     /// </summary>
@@ -83,26 +84,18 @@ public static class RentalService
         var (firstYear, _) = ArrivalService.WeekOf(today);
         var years = Enumerable.Range(firstYear, last.Year - firstYear + 2).ToList();
 
+        // Only weeks that are explicitly put out for rental (Mikael, 2026-12-11), also the association's own.
         var associationShares = await AssociationShareIdsAsync(db, ct);
-        var associationWeeks = await db.ShareWeeks.AsNoTracking()
-            .Where(w => associationShares.Contains(w.ShareId))
-            .Select(w => new { w.Id, w.House, w.WeekNumber })
-            .ToListAsync(ct);
-
-        var candidates = new List<AvailableWeek>();
-        foreach (var w in associationWeeks)
-            foreach (var y in years)
-                if (Occurs(y, w.WeekNumber, today, last) is { } d)
-                    candidates.Add(new AvailableWeek(w.Id, y, w.House, w.WeekNumber, d.Start, d.End, true));
-
         var offers = await db.RentalOffers.AsNoTracking()
             .Where(o => o.Status == RentalOfferStatus.Open && years.Contains(o.Year))
-            .Select(o => new { o.ShareWeekId, o.Year, o.ShareWeek!.House, o.ShareWeek.WeekNumber })
+            .Select(o => new { o.ShareWeekId, o.ShareId, o.Year, o.ShareWeek!.House, o.ShareWeek.WeekNumber })
             .ToListAsync(ct);
+        var candidates = new List<AvailableWeek>();
         foreach (var o in offers)
             if (Occurs(o.Year, o.WeekNumber, today, last) is { } d
                 && !candidates.Any(c => c.ShareWeekId == o.ShareWeekId && c.Year == o.Year))
-                candidates.Add(new AvailableWeek(o.ShareWeekId, o.Year, o.House, o.WeekNumber, d.Start, d.End, false));
+                candidates.Add(new AvailableWeek(o.ShareWeekId, o.Year, o.House, o.WeekNumber, d.Start, d.End,
+                                                 associationShares.Contains(o.ShareId)));
 
         var taken = await TakenAsync(db, years, ct);
         return candidates
@@ -252,7 +245,7 @@ public static class RentalService
                 ShareWeekId = w.ShareWeekId,
                 ShareId = sw.ShareId,
                 Year = w.Year,
-                OfferId = w.AssociationWeek ? null : offerIds.FirstOrDefault(o => o.ShareWeekId == w.ShareWeekId && o.Year == w.Year)?.Id,
+                OfferId = offerIds.FirstOrDefault(o => o.ShareWeekId == w.ShareWeekId && o.Year == w.Year)?.Id,
                 Status = RentalWeekStatus.Pending,
             });
         }
@@ -316,8 +309,8 @@ public static class RentalService
                         conflict = "Redan uthyrd i ett annat ärende";
                     else if (coming.Any(x => x.ShareWeekId == w.ShareWeekId && x.Year == w.Year))
                         conflict = "Någon har anmält ankomst den veckan";
-                    else if (!assoc && !offers.Any(o => o.ShareWeekId == w.ShareWeekId && o.Year == w.Year && o.Status == RentalOfferStatus.Open))
-                        conflict = "Ägaren har tagit tillbaka uthyrningsuppdraget";
+                    else if (!offers.Any(o => o.ShareWeekId == w.ShareWeekId && o.Year == w.Year && o.Status == RentalOfferStatus.Open))
+                        conflict = "Veckan är inte längre utlagd för uthyrning";
                 }
                 return new RentalWeekRow(w, sw?.House ?? 0, weekNo, start, end, assoc, conflict);
             }).ToList();
@@ -466,6 +459,42 @@ public static class RentalService
         await db.SaveChangesAsync(ct);
         return offer.Id;
     }
+
+    /// <summary>
+    /// Puts all the association's own weeks (category 22) of a year out for rental, except those that have started,
+    /// are already out, rented, or where someone has said they are coming. Staff only. Returns how many were added.
+    /// </summary>
+    public static async Task<int> OfferAssociationWeeksAsync(AppDbContext db, int year, string offeredBy, DateOnly today,
+                                                             CancellationToken ct = default)
+    {
+        RequireStaff(db);
+        var shares = await AssociationShareIdsAsync(db, ct);
+        var weeks = await db.ShareWeeks.AsNoTracking().Where(w => shares.Contains(w.ShareId)).ToListAsync(ct);
+        var busy = await TakenAsync(db, [year], ct);
+        var open = (await db.RentalOffers.Where(o => o.Year == year && o.Status == RentalOfferStatus.Open)
+            .Select(o => o.ShareWeekId).ToListAsync(ct)).ToHashSet();
+        var now = DateTime.UtcNow;
+        var added = 0;
+        foreach (var w in weeks)
+        {
+            if (w.WeekNumber < 1 || w.WeekNumber > ArrivalService.WeeksIn(year)) continue;
+            if (ArrivalService.DatesOf(year, w.WeekNumber).Start <= today) continue;
+            if (open.Contains(w.Id) || busy.Contains((w.Id, year))) continue;
+            db.RentalOffers.Add(new RentalOffer
+            {
+                ShareWeekId = w.Id, ShareId = w.ShareId, Year = year, OfferedBy = Cut(offeredBy, 130),
+                Note = "Föreningens vecka", Status = RentalOfferStatus.Open, CreatedAtUtc = now,
+            });
+            added++;
+        }
+        await db.SaveChangesAsync(ct);
+        return added;
+    }
+
+    /// <summary>The house-week with this house and week number, for an administrator putting a week out by hand.</summary>
+    public static async Task<int?> FindShareWeekAsync(AppDbContext db, int house, int week, CancellationToken ct = default) =>
+        await db.ShareWeeks.AsNoTracking().Where(w => w.House == house && w.WeekNumber == week)
+            .OrderBy(w => w.Id).Select(w => (int?)w.Id).FirstOrDefaultAsync(ct);
 
     /// <summary>Takes an open offer back. The owners of the share, or staff. A rented week can't be taken back here.</summary>
     public static async Task WithdrawOfferAsync(AppDbContext db, int offerId, CancellationToken ct = default)

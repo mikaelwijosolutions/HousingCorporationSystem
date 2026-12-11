@@ -12,7 +12,7 @@ public enum RentalOfferStatus
 
 /// <summary>
 /// Uthyrningsuppdrag: an owner who is not using a week lets the association rent it out that year.
-/// The association's own weeks (category 22, BRFFS) are always available and need no offer.
+/// The association's own weeks (category 22, BRFFS) are put out the same way, by an administrator; only offered weeks are public.
 /// </summary>
 public class RentalOffer
 {
@@ -125,7 +125,7 @@ public class RentalRequestWeek
     public int ShareId { get; set; }
     public int Year { get; set; }
 
-    /// <summary>The owner's offer the week came from; null for the association's own weeks.</summary>
+    /// <summary>The offer the week came from (null only on requests made before every week needed an offer).</summary>
     public int? OfferId { get; set; }
 
     public RentalWeekStatus Status { get; set; }
