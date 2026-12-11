@@ -84,18 +84,19 @@
 <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">@Filtered.Count() andelsveckor</MudText>
 
 <MudDataGrid T="FinderRow" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
-             HorizontalScrollbar="true">
+             Culture="SwedishCulture.Culture">
     <Columns>
-        <PropertyColumn Property="r => r.House" Title="Stuga" HeaderStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.WeekNumber" Title="Vecka" HeaderStyle="@Nowrap" />
-        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
-            <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.ShareId}")">@context.Item.SearchCode</MudLink></CellTemplate>
+        <TemplateColumn Title="Stuga, vecka" SortBy="r => r.House * 100 + r.WeekNumber" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <CellTemplate>
+                <MudText Typo="Typo.body2">Stuga @context.Item.House, v. @context.Item.WeekNumber</MudText>
+                <MudLink Typo="Typo.caption" Href="@($"admin/andelar/{context.Item.ShareId}")">@context.Item.SearchCode</MudLink>
+            </CellTemplate>
         </TemplateColumn>
-        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainName" CellStyle="min-width:160px">
+        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainName">
             <CellTemplate>
                 @if (context.Item.MainOwner is { } m)
                 {
-                    <MudLink Href="@($"admin/medlemmar/{m.MemberId}")">@m.Name</MudLink>
+                    <MudLink Typo="Typo.body2" Href="@($"admin/medlemmar/{m.MemberId}")">@m.Name</MudLink>
                 }
                 else
                 {
@@ -109,20 +110,24 @@
                 }
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.MainAge" Title="Ålder" HeaderStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.MainGender" Title="Kön" HeaderStyle="@Nowrap" />
+        <TemplateColumn Title="Ålder" SortBy="r => r.MainAge" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <CellTemplate>
+                <MudText Typo="Typo.body2">@context.Item.MainAge</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Item.MainGender</MudText>
+            </CellTemplate>
+        </TemplateColumn>
         <TemplateColumn Title="Nästa gång" SortBy="r => r.NextStart" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <CellTemplate>
                 @if (context.Item.NextStart is DateOnly d)
                 {
-                    <span>@d.ToString("yyyy-MM-dd") </span>
-                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Item.NextStatus)">@ShareWeekFinder.StatusText(context.Item.NextStatus)</MudChip>
+                    <MudText Typo="Typo.body2">@d.ToString("yyyy-MM-dd")</MudText>
+                    <MudChip T="string" Size="Size.Small" Class="ma-0" Color="@StatusColor(context.Item.NextStatus)">@ShareWeekFinder.StatusText(context.Item.NextStatus)</MudChip>
                 }
             </CellTemplate>
         </TemplateColumn>
-        <TemplateColumn Title="Senaste åren" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+        <TemplateColumn Title="Användning" SortBy="r => r.LastComingYear" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <HeaderTemplate>
-                <MudTooltip Text="Hur ägaren svarade de senaste gångerna veckan har varit: kommer / kommer inte / ej svarat.">
+                <MudTooltip Text="@($"Hur ägaren svarade de senaste {years} åren veckan har varit: kommer / kommer inte / ej svarat, och vilket år de senast kom.")">
                     <span style="white-space:nowrap">Senaste @years år <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
                 </MudTooltip>
             </HeaderTemplate>
@@ -133,12 +138,14 @@
                 }
                 else
                 {
-                    <span>@context.Item.Coming / @context.Item.NotComing / @context.Item.NotAnswered</span>
+                    <MudText Typo="Typo.body2">@context.Item.Coming / @context.Item.NotComing / @context.Item.NotAnswered</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @(context.Item.LastComingYear is int ly ? $"senast kommit {ly}" : "inte kommit")
+                    </MudText>
                 }
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.LastComingYear" Title="Senast kommit" HeaderStyle="@Nowrap" />
-        <TemplateColumn Title="Kontakt" Sortable="false" CellStyle="min-width:160px">
+        <TemplateColumn Title="Kontakt" Sortable="false" CellStyle="word-break:break-word">
             <CellTemplate>
                 @if (context.Item.MainOwner is { } m)
                 {
