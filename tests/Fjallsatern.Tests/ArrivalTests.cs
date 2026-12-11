@@ -27,7 +27,11 @@ public class ArrivalTests
     {
         Assert.Equal((2026, 50), ArrivalService.WeekOf(Today));
         Assert.Equal((2026, 53), ArrivalService.WeekOf(new DateOnly(2026, 12, 31)));
-        Assert.Equal((new DateOnly(2026, 12, 7), new DateOnly(2026, 12, 13)), ArrivalService.DatesOf(2026, 50));
+        // Saturday to Saturday: the cabins change on the Saturday before the ISO week.
+        Assert.Equal((new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 12)), ArrivalService.DatesOf(2026, 50));
+        Assert.Equal((new DateOnly(2027, 1, 9), new DateOnly(2027, 1, 16)), ArrivalService.DatesOf(2027, 2));
+        Assert.Equal((2027, 3), ArrivalService.WeekOf(new DateOnly(2027, 1, 16))); // change day: the new week
+        Assert.Equal((2027, 2), ArrivalService.WeekOf(new DateOnly(2027, 1, 15)));
     }
 
     [Fact]
@@ -177,8 +181,8 @@ public class ArrivalTests
             var weeks = await svc.GetMyCheckOutWeeksAsync(m, Today);
             Assert.Equal([(bertil50, 2026)], weeks.Select(w => (w.ShareWeekId, w.Year)));
             // Two weeks after the end is still fine, not after that.
-            Assert.Single(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 27)));
-            Assert.Empty(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 28)));
+            Assert.Single(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 26)));
+            Assert.Empty(await svc.GetMyCheckOutWeeksAsync(m, new DateOnly(2026, 12, 27)));
 
             await svc.CheckOutAsync(m, bertil50, 2026, done, "Bertil B", Today);
             await svc.CheckOutAsync(m, bertil50, 2026, done with { EverythingPaid = true }, "Bertil B", Today);
