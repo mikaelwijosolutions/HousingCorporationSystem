@@ -32,8 +32,16 @@ else
                         <tr><td>Stuga</td><td>@share.House</td></tr>
                         <tr><td>Veckor</td><td>@string.Join(", ", weeks.Select(w => w.WeekNumber))</td></tr>
                         <tr><td>Antal veckor</td><td>@share.WeekCount</td></tr>
-                        <tr><td>Värdepoäng</td><td>@weeks.Sum(w => w.Week?.ValuePoints ?? 0).ToString("0.##")</td></tr>
-                        <tr><td>Andel av föreningen</td><td>@share.SharePercent.ToString("0.###") %</td></tr>
+                        <tr><td>Värdepoäng</td><td>@weeks.Sum(w => w.Week?.ValuePoints ?? 0).ToString("0.##") av stugans @cabinPoints.ToString("0.##")</td></tr>
+                        <tr>
+                            <td>Andel av stugan</td>
+                            <td>
+                                @share.SharePercent.ToString("0.###") %
+                                <MudTooltip Text="Stugan är bostadsrätten och andelen är en del av den (stadgarna § 2, § 22). Andelen är veckornas värdepoäng delat med stugans poäng; alla andelar i en stuga blir tillsammans 100 %.">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" />
+                                </MudTooltip>
+                            </td>
+                        </tr>
                         @if (fee is not null)
                         {
                             <tr><td>Årsavgift @fee.Year</td><td>@InvoiceService.Calculate(share.WeekCount, fee.PricePerWeek).ToString("N0") kr</td></tr>
@@ -143,6 +151,7 @@ else
     private bool loaded;
     private bool canWrite;
     private List<ShareWeek> weeks = [];
+    private decimal cabinPoints;
     private FeeYear? fee;
     private List<Invoice> invoices = [];
     private List<OwnershipTransfer> history = [];
@@ -172,6 +181,7 @@ else
         loaded = true;
         if (share is null) return;
         weeks = share.Weeks.OrderBy(w => w.WeekNumber).ToList();
+        cabinPoints = await db.Weeks.AsNoTracking().Where(w => w.Number >= 1 && w.Number <= ShareChecks.WeeksPerYear).SumAsync(w => w.ValuePoints);
         fee = await db.FeeYears.AsNoTracking().OrderByDescending(f => f.Year).FirstOrDefaultAsync();
         invoices = await db.Invoices.AsNoTracking().Include(i => i.Member)
             .Where(i => i.Ownership!.ShareId == Id)
