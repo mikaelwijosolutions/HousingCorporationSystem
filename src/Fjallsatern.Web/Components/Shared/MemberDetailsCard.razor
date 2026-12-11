@@ -1,0 +1,258 @@
+@* A member's details, shared by Mina sidor and the administrators' member page (Mikael, 2026-12-11: "samma sida").
+   Staff="true": the administrators' view. Systemadmin and Administratör change everything directly and also see
+   Ägar-id, personnummer, konto, arbete, styrelsen and tidigare medlem; only Systemadmin sees konto and changes
+   personnummer/konto. Staff="false": the member's own details. Systemadmin/Administratör save directly, other
+   members send a change request that an administrator approves. c/o is never shown (kept as it is on save). *@
+@using Fjallsatern.Core.Security
+@inject MemberData Data
+@inject IFieldProtector Protector
+@inject ILogger<MemberDetailsCard> Logger
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject AdminInboxSignal Inbox
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" AlignItems="AlignItems.Center">
+        <MudText Typo="Typo.h6">@(Staff ? "Uppgifter" : "Mina uppgifter")</MudText>
+        <MudSpacer />
+        @if (canEdit && edit is null)
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Edit" OnClick="StartEdit">
+                @(direct ? "Redigera" : "Ändra uppgifter")
+            </MudButton>
+        }
+    </MudStack>
+
+    @if (request is { Status: ChangeRequestStatus.Pending } pendingRequest)
+    {
+        <MudAlert Severity="Severity.Info" Class="my-2" Icon="@Icons.Material.Outlined.HourglassTop">
+            @if (Staff)
+            {
+                <span><b>Medlemmen har begärt en ändring</b> (@ArrivalText.Stockholm(pendingRequest.RequestedAtUtc)).
+                <MudLink Href="admin/andringsforfragningar">Granska</MudLink></span>
+            }
+            else
+            {
+                <span><b>Din ändring väntar på godkännande.</b> Den skickades @ArrivalText.Stockholm(pendingRequest.RequestedAtUtc)
+                och införs när föreningens administratörer har godkänt den.</span>
+            }
+            <ul class="mt-1 mb-0" style="padding-left:1.2rem">
+                @foreach (var d in ContactDetails.Diff(ContactDetails.Of(Member), ContactDetails.Of(pendingRequest)))
+                {
+                    <li>@d.Label: @(d.From ?? "(tomt)") → <b>@(d.To ?? "(tomt)")</b></li>
+                }
+            </ul>
+        </MudAlert>
+    }
+    else if (!Staff && request is { Status: ChangeRequestStatus.Applied } applied)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true" Class="my-2">Din ändring är godkänd och införd (@ArrivalText.Stockholm(applied.DecidedAtUtc!.Value)).</MudAlert>
+    }
+    else if (!Staff && request is { Status: ChangeRequestStatus.Rejected } rejected)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">
+            Din ändring godkändes inte (@ArrivalText.Stockholm(rejected.DecidedAtUtc!.Value))@(rejected.DecisionNote is null ? "." : $": {rejected.DecisionNote}")
+        </MudAlert>
+    }
+
+    @if (edit is not null)
+    {
+        <MudGrid Spacing="2" Class="mt-1">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
+            @if (Staff)
+            {
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.MemberCode" Label="Ägar-id" MaxLength="20" /></MudItem>
+                @if (edit.IncludeSensitive)
+                {
+                    <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.PersonalNumber" Label="Personnummer" HelperText="ÅÅMMDD-NNNN" /></MudItem>
+                }
+            }
+            <MudItem xs="12"><MudTextField @bind-Value="edit.StreetAddress" Label="Gatuadress" MaxLength="60" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100"
+                                           Validation="@(new Func<string?, string?>(ValidateEmail))" /></MudItem>
+            <MudItem xs="12" sm="@(Staff ? 4 : 6)"><MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" /></MudItem>
+            @if (Staff)
+            {
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="edit.WorkPhone" Label="Arbete" MaxLength="30" /></MudItem>
+            }
+            <MudItem xs="12" sm="@(Staff ? 4 : 6)"><MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
+            @if (Staff)
+            {
+                if (edit.IncludeSensitive)
+                {
+                    <MudItem xs="12"><MudTextField @bind-Value="edit.BankAccount" Label="Konto" /></MudItem>
+                }
+                <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsBoardMember" Label="Sitter i styrelsen" /></MudItem>
+                <MudItem xs="12" sm="6"><MudCheckBox @bind-Value="edit.IsFormer" Label="Tidigare medlem" /></MudItem>
+                @if (!edit.IncludeSensitive)
+                {
+                    <MudItem xs="12"><MudText Typo="Typo.caption">Personnummer och konto kan bara ändras av Systemadmin.</MudText></MudItem>
+                }
+            }
+            <MudItem xs="12">
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="busy">
+                        @(direct ? "Spara" : request?.Status == ChangeRequestStatus.Pending ? "Skicka ny ändring" : "Skicka ändring")
+                    </MudButton>
+                    <MudButton Variant="Variant.Text" OnClick="() => edit = null" Disabled="busy">Avbryt</MudButton>
+                    @if (!direct)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Ändringar granskas av föreningen innan de införs.</MudText>
+                    }
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Bordered="false">
+            <tbody>
+                @if (Staff && canEdit)
+                {
+                    <tr><td>Personnummer</td><td>@personalNumber</td></tr>
+                }
+                <tr><td>Adress</td><td>@Member.StreetAddress<br />@Member.PostalAddress</td></tr>
+                <tr><td>E-post</td><td>@Member.Email</td></tr>
+                <tr><td>Telefon</td><td>@Member.Phone</td></tr>
+                @if (Staff)
+                {
+                    <tr><td>Arbete</td><td>@Member.WorkPhone</td></tr>
+                }
+                <tr><td>Mobil</td><td>@Member.MobilePhone</td></tr>
+                @if (Staff)
+                {
+                    <tr><td>Konto</td><td>@(isSystemAdmin ? bankAccount : Member.BankAccountEncrypted is null ? "" : "••••")</td></tr>
+                    <tr><td>Styrelsen</td><td>@(Member.IsBoardMember ? "Ja" : "Nej")</td></tr>
+                }
+                @ExtraRows
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    /// <summary>The member to show. The parent reloads it after <see cref="OnSaved"/>.</summary>
+    [Parameter, EditorRequired] public Member Member { get; set; } = default!;
+    /// <summary>True on the administrators' member page, false on Mina sidor.</summary>
+    [Parameter] public bool Staff { get; set; }
+    /// <summary>Extra rows at the end of the details table (e.g. the Spiris link on the admin page).</summary>
+    [Parameter] public RenderFragment? ExtraRows { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private bool isSystemAdmin;
+    private bool canEdit;
+    // Saved straight to the member (Systemadmin/Administratör) or sent as a change request (everyone else).
+    private bool direct;
+    private bool busy;
+    private MemberEdit? edit;
+    private MemberChangeRequest? request;
+    private string? personalNumber;
+    private string? bankAccount;
+    private Member? shown;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(shown, Member)) return;
+        shown = Member;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        isSystemAdmin = user.IsInRole(Roles.SystemAdmin);
+        direct = Roles.IsAdministrator(user.IsInRole);
+        // Staff page: Systemadmin/Administratör only. Mina sidor: Läsa without Skriva is read-only.
+        canEdit = Staff ? direct : Roles.CanEditOwn(user.IsInRole);
+
+        await using var db = Staff ? await Data.OpenAsync() : await Data.OpenOwnAsync();
+        request = Staff
+            ? await db.MemberChangeRequests.AsNoTracking()
+                .SingleOrDefaultAsync(r => r.MemberId == Member.Id && r.Status == ChangeRequestStatus.Pending)
+            : await MemberChangeRequests.LatestOwnAsync(db);
+
+        if (Staff && canEdit)
+        {
+            // Systemadmin and Administratör see personnummer; konto is Systemadmin-only (Mikael, 2026-12-10).
+            personalNumber = Protector.DecryptForDisplay(Member.PersonalNumberEncrypted) ?? "(saknas)";
+            bankAccount = isSystemAdmin ? Protector.DecryptForDisplay(Member.BankAccountEncrypted) : null;
+            Audit(user, "viewed");
+        }
+        else
+        {
+            personalNumber = bankAccount = null;
+        }
+    }
+
+    private void Audit(System.Security.Claims.ClaimsPrincipal user, string what) =>
+        Logger.LogInformation("Audit: {User} {What} personnummer and account of member {MemberId}",
+                              user.Identity?.Name, what, Member.Id);
+
+    private async Task StartEdit()
+    {
+        if (!canEdit) return;
+        var sensitive = Staff && isSystemAdmin;
+        if (sensitive) Audit((await Auth.GetAuthenticationStateAsync()).User, "opened for editing");
+        edit = MemberEdit.From(Member, sensitive ? Protector : null);
+        // A member with a pending request continues from the values they asked for.
+        if (!direct && request is { Status: ChangeRequestStatus.Pending } p)
+        {
+            edit.FirstName = p.FirstName ?? "";
+            edit.LastName = p.LastName ?? "";
+            edit.StreetAddress = p.StreetAddress;
+            edit.PostalAddress = p.PostalAddress;
+            edit.Email = p.Email;
+            edit.Phone = p.Phone;
+            edit.MobilePhone = p.MobilePhone;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (edit is null) return;
+        // Checked again here: the button is hidden, but the circuit could still call this.
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (Staff ? !Roles.IsAdministrator(user.IsInRole) : !Roles.CanEditOwn(user.IsInRole)) return;
+        var isDirect = Roles.IsAdministrator(user.IsInRole);
+        edit.IncludeSensitive = Staff && user.IsInRole(Roles.SystemAdmin);
+        busy = true;
+        try
+        {
+            await using var db = Staff ? await Data.OpenAsync() : await Data.OpenOwnAsync();
+            if (isDirect)
+            {
+                var errors = await MemberEditing.SaveAsync(db, Protector, Member.Id, edit);
+                if (errors.Count > 0)
+                {
+                    foreach (var e in errors) Snackbar.Add(e, Severity.Error);
+                    return;
+                }
+                Logger.LogInformation("Audit: {User} changed member {MemberId}", user.Identity?.Name, Member.Id);
+                Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
+            }
+            else
+            {
+                var errors = await MemberChangeRequests.SubmitAsync(db,
+                    new ContactDetails(edit.FirstName, edit.LastName, edit.StreetAddress, edit.PostalAddress, edit.Email, edit.Phone, edit.MobilePhone),
+                    Member.FullName);
+                if (errors.Count > 0)
+                {
+                    foreach (var e in errors) Snackbar.Add(e, Severity.Warning);
+                    return;
+                }
+                Inbox.Notify();
+                var pending = await db.MemberChangeRequests.AsNoTracking()
+                    .AnyAsync(r => r.MemberId == Member.Id && r.Status == ChangeRequestStatus.Pending);
+                Snackbar.Add(pending
+                    ? "Tack! Ändringen är skickad till föreningens administratörer och införs när de har godkänt den."
+                    : "Ändringen är återkallad. Dina uppgifter är som förut.", Severity.Success);
+            }
+            edit = null;
+            shown = null; // reload the request and decrypted values with the new member
+            await OnSaved.InvokeAsync();
+            if (shown is null && Member is not null) await OnParametersSetAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private static string? ValidateEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
+            ? null : "Ogiltig e-postadress";
+}

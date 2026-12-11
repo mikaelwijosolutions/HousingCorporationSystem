@@ -20,56 +20,7 @@ else
 
     <MudGrid>
         <MudItem xs="12" md="6">
-            <MudPaper Class="pa-4">
-                <MudText Typo="Typo.h6" GutterBottom="true">Kontaktuppgifter</MudText>
-                @if (request is { Status: ChangeRequestStatus.Pending } pendingRequest)
-                {
-                    <MudAlert Severity="Severity.Info" Class="mb-3" Icon="@Icons.Material.Outlined.HourglassTop">
-                        <b>Din ändring väntar på godkännande.</b> Den skickades @ArrivalText.Stockholm(pendingRequest.RequestedAtUtc)
-                        och införs när föreningens administratörer har godkänt den.
-                        @if (member is not null)
-                        {
-                            <ul class="mt-1 mb-0" style="padding-left:1.2rem">
-                                @foreach (var d in ContactDetails.Diff(ContactDetails.Of(member), ContactDetails.Of(pendingRequest)))
-                                {
-                                    <li>@d.Label: @(d.From ?? "(tomt)") → <b>@(d.To ?? "(tomt)")</b></li>
-                                }
-                            </ul>
-                        }
-                    </MudAlert>
-                }
-                else if (request is { Status: ChangeRequestStatus.Applied } applied)
-                {
-                    <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3">Din ändring är godkänd och införd (@ArrivalText.Stockholm(applied.DecidedAtUtc!.Value)).</MudAlert>
-                }
-                else if (request is { Status: ChangeRequestStatus.Rejected } rejected)
-                {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
-                        Din ändring godkändes inte (@ArrivalText.Stockholm(rejected.DecidedAtUtc!.Value))@(rejected.DecisionNote is null ? "." : $": {rejected.DecisionNote}")
-                    </MudAlert>
-                }
-                <MudForm @ref="form" ReadOnly="!canEdit">
-                    <MudGrid Spacing="2">
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.FirstName" Label="Förnamn" MaxLength="60" /></MudItem>
-                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="edit.LastName" Label="Efternamn" MaxLength="60" /></MudItem>
-                    </MudGrid>
-                    <MudTextField @bind-Value="edit.StreetAddress" Label="Gatuadress" MaxLength="60" />
-                    <MudTextField @bind-Value="edit.PostalAddress" Label="Postnummer och ort" MaxLength="60" />
-                    <MudTextField @bind-Value="edit.Email" Label="E-post" InputType="InputType.Email" MaxLength="100"
-                                  Validation="@(new Func<string?, string?>(ValidateEmail))" />
-                    <MudTextField @bind-Value="edit.Phone" Label="Telefon" MaxLength="30" />
-                    <MudTextField @bind-Value="edit.MobilePhone" Label="Mobil" MaxLength="30" />
-                </MudForm>
-                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4" Spacing="2">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="saving || !canEdit">
-                        @(direct ? "Spara" : request?.Status == ChangeRequestStatus.Pending ? "Skicka ny ändring" : "Skicka ändring")
-                    </MudButton>
-                    @if (!direct && canEdit)
-                    {
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Ändringar granskas av föreningen innan de införs.</MudText>
-                    }
-                </MudStack>
-            </MudPaper>
+            <MemberDetailsCard Member="member" OnSaved="ReloadMemberAsync" />
         </MudItem>
 
         <MudItem xs="12" md="6">
@@ -193,31 +144,14 @@ else
 @code {
     private sealed record ShareRow(int House, List<int> Weeks, decimal SharePercent, OwnerCategory Category);
 
-    private sealed class ContactEdit
-    {
-        public string? FirstName { get; set; }
-        public string? LastName { get; set; }
-        public string? StreetAddress { get; set; }
-        public string? PostalAddress { get; set; }
-        public string? Email { get; set; }
-        public string? Phone { get; set; }
-        public string? MobilePhone { get; set; }
-    }
-
     private Member? member;
-    private ContactEdit edit = new();
     private List<ShareRow> shares = [];
     private List<Invoice> invoices = [];
-    private MudForm? form;
-    private bool saving;
     private List<MyWeek> myWeeks = [];
     private Dictionary<string, string?> notes = [];
     private bool savingWeek;
     // Läsa without Skriva: Mina sidor is read-only.
     private bool canEdit;
-    // Systemadmin and Administratör change their own details straight away; everyone else sends a request.
-    private bool direct;
-    private MemberChangeRequest? request;
 
     private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
 
@@ -252,13 +186,10 @@ else
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         canEdit = Roles.CanEditOwn(user.IsInRole);
-        direct = Roles.IsAdministrator(user.IsInRole);
         // The context is scoped to the signed-in member: these queries cannot return anyone else's rows.
         await using var db = await Data.OpenOwnAsync();
         member = await db.Members.AsNoTracking().SingleOrDefaultAsync();
         if (member is null) return;
-
-        await LoadContactAsync(db);
 
         shares = await db.Ownerships.AsNoTracking()
             .Where(o => o.Share != null && o.Category != OwnerCategory.Excluded)
@@ -271,71 +202,12 @@ else
         await LoadWeeksAsync(db);
     }
 
-    /// <summary>The form shows the pending request's values if there is one, otherwise the member's own.</summary>
-    private async Task LoadContactAsync(AppDbContext db)
+    /// <summary>After the details card saved: show the member as stored now.</summary>
+    private async Task ReloadMemberAsync()
     {
-        request = await MemberChangeRequests.LatestOwnAsync(db);
-        var c = request is { Status: ChangeRequestStatus.Pending } p ? ContactDetails.Of(p) : ContactDetails.Of(member!);
-        edit = new ContactEdit
-        {
-            FirstName = c.FirstName, LastName = c.LastName, StreetAddress = c.StreetAddress, PostalAddress = c.PostalAddress,
-            Email = c.Email, Phone = c.Phone, MobilePhone = c.MobilePhone,
-        };
+        await using var db = await Data.OpenOwnAsync();
+        member = await db.Members.AsNoTracking().SingleOrDefaultAsync() ?? member;
     }
-
-    private async Task SaveAsync()
-    {
-        if (!canEdit || member is null) return;
-        await form!.ValidateAsync();
-        if (!form.IsValid) return;
-        saving = true;
-        try
-        {
-            await using var db = await Data.OpenOwnAsync();
-            if (direct)
-            {
-                var m = await db.Members.SingleAsync();
-                if (Clean(edit.FirstName) is null && Clean(edit.LastName) is null)
-                {
-                    Snackbar.Add("Ange förnamn eller efternamn.", Severity.Warning);
-                    return;
-                }
-                m.FirstName = Clean(edit.FirstName) ?? "";
-                m.LastName = Clean(edit.LastName) ?? "";
-                m.StreetAddress = Clean(edit.StreetAddress);
-                m.PostalAddress = Clean(edit.PostalAddress);
-                m.Email = Clean(edit.Email);
-                m.Phone = Clean(edit.Phone);
-                m.MobilePhone = Clean(edit.MobilePhone);
-                await db.SaveChangesAsync();
-                member = m;
-                Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
-            }
-            else
-            {
-                var errors = await MemberChangeRequests.SubmitAsync(db,
-                    new ContactDetails(edit.FirstName, edit.LastName, edit.StreetAddress, edit.PostalAddress, edit.Email, edit.Phone, edit.MobilePhone),
-                    member.FullName);
-                if (errors.Count > 0)
-                {
-                    foreach (var e in errors) Snackbar.Add(e, Severity.Warning);
-                    return;
-                }
-                Inbox.Notify();
-                await LoadContactAsync(db);
-                Snackbar.Add(request is { Status: ChangeRequestStatus.Pending }
-                    ? "Tack! Ändringen är skickad till föreningens administratörer och införs när de har godkänt den."
-                    : "Ändringen är återkallad. Dina uppgifter är som förut.", Severity.Success);
-            }
-        }
-        finally { saving = false; }
-    }
-
-    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-
-    private static string? ValidateEmail(string? value) =>
-        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
-            ? null : "Ogiltig e-postadress";
 
     public static string CategoryText(OwnerCategory c) => c switch
     {
