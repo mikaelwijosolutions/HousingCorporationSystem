@@ -55,13 +55,15 @@ public static class ArrivalText
         return missing.Count == 0 ? "" : "Ej klart: " + string.Join(", ", missing);
     }
 
+    /// <summary>The stay of a week, Saturday to Saturday, e.g. "lör 9 jan – lör 16 jan 2027".</summary>
     public static string WeekDates(int year, int week)
     {
         var (start, end) = Fjallsatern.Core.Services.ArrivalService.DatesOf(year, week);
         var sv = System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
-        return start.Month == end.Month
-            ? $"{start.Day}–{end.ToString("d MMM yyyy", sv)}"
-            : $"{start.ToString("d MMM", sv)}–{end.ToString("d MMM yyyy", sv)}";
+        string Day(DateOnly d, bool withYear) =>
+            $"{sv.DateTimeFormat.GetAbbreviatedDayName(d.DayOfWeek).TrimEnd('.')} {d.Day} " +
+            $"{sv.DateTimeFormat.GetAbbreviatedMonthName(d.Month).TrimEnd('.')}{(withYear ? $" {d.Year}" : "")}";
+        return $"{Day(start, start.Year != end.Year)} – {Day(end, true)}";
     }
 
     /// <summary>Today's date in Sweden, whatever time zone the server runs in.</summary>

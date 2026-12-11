@@ -40,18 +40,24 @@ public sealed record CheckOutDetails(bool KeyReturned, bool FireplaceCleaned, bo
 /// </summary>
 public class ArrivalService
 {
-    /// <summary>ISO week (year, number) for a date.</summary>
+    /// <summary>
+    /// The week (year, number) a date belongs to. Weeks are numbered as ISO weeks, but the stay runs from the
+    /// Saturday before (cabin change), so a Saturday already belongs to the next week.
+    /// </summary>
     public static (int Year, int Week) WeekOf(DateOnly date)
     {
-        var dt = date.ToDateTime(TimeOnly.MinValue);
+        var dt = date.AddDays(2).ToDateTime(TimeOnly.MinValue);
         return (ISOWeek.GetYear(dt), ISOWeek.GetWeekOfYear(dt));
     }
 
-    /// <summary>Monday to Sunday of an ISO week.</summary>
+    /// <summary>
+    /// The stay of a week: from the Saturday before the ISO week to the Saturday at its end, because the cabins
+    /// change on Saturdays (Mikael, 2026-12-11). Week 2 of 2027 is Saturday 9 to Saturday 16 January.
+    /// </summary>
     public static (DateOnly Start, DateOnly End) DatesOf(int year, int week)
     {
         var monday = DateOnly.FromDateTime(ISOWeek.ToDateTime(year, week, DayOfWeek.Monday));
-        return (monday, monday.AddDays(6));
+        return (monday.AddDays(-2), monday.AddDays(5));
     }
 
     public static int WeeksIn(int year) => ISOWeek.GetWeeksInYear(year);
@@ -120,8 +126,7 @@ public class ArrivalService
     public const int CheckOutDaysAfter = 14;
 
     /// <summary>
-    /// The member's weeks that can be checked out now: the week has started (or starts within the
-    /// weekend before) and ended at most <see cref="CheckOutDaysAfter"/> days ago. Latest first.
+    /// The member's weeks that can be checked out now: from the day before arrival until the week ended at most <see cref="CheckOutDaysAfter"/> days ago. Latest first.
     /// </summary>
     public async Task<List<MyWeek>> GetMyCheckOutWeeksAsync(AppDbContext db, DateOnly today, CancellationToken ct = default)
     {
@@ -134,7 +139,7 @@ public class ArrivalService
     private static bool CanCheckOut(int year, int week, DateOnly today)
     {
         var (start, end) = DatesOf(year, week);
-        return start.AddDays(-3) <= today && today <= end.AddDays(CheckOutDaysAfter);
+        return start.AddDays(-1) <= today && today <= end.AddDays(CheckOutDaysAfter);
     }
 
     private static async Task<List<MyWeek>> GetMyOccurrencesAsync(AppDbContext db, Func<int, IEnumerable<int>> yearsFor,
@@ -242,8 +247,8 @@ public class ArrivalService
     }
 
     /// <summary>
-    /// Utcheckning. Staff can report any week; a member only weeks of shares they own, from the weekend
-    /// before the week until <see cref="CheckOutDaysAfter"/> days after it. Sending again replaces the report.
+    /// Utcheckning. Staff can report any week; a member only weeks of shares they own, from the day
+    /// before arrival until <see cref="CheckOutDaysAfter"/> days after it. Sending again replaces the report.
     /// </summary>
     public async Task CheckOutAsync(AppDbContext db, int shareWeekId, int year, CheckOutDetails d,
                                     string submittedBy, DateOnly today, CancellationToken ct = default)
