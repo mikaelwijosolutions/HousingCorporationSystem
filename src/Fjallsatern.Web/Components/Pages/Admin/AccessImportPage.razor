@@ -1,0 +1,386 @@
+@page "/admin/access-import"
+@attribute [Authorize(Policy = Policies.SystemAdmin)]
+@using Fjallsatern.Core.Security
+@using Fjallsatern.Core.Services.AccessSync
+@inject MemberData Data
+@inject IFieldProtector Protector
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<AccessImportPage> Logger
+@inject IWebHostEnvironment Env
+
+<PageTitle>Import från Access</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Import från Access</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 52rem">
+    Ladda upp en uppdaterad kopia av Access-databasen (Fjdb2001b.accdb). Den jämförs med uppgifterna här och varje skillnad
+    listas: nya, ändrade och borttagna medlemmar, ägarrader, andelar, veckor, avgiftsår och övriga kontakter. Inget ändras
+    förrän du godkänner det. Filen sparas inte; bara vad du har beslutat om sparas, så att samma sak inte visas igen.
+</MudText>
+
+<MudPaper Class="pa-4 mb-4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3">
+        <MudFileUpload @ref="upload" T="IBrowserFile" FilesChanged="UploadAsync" Accept=".accdb,.mdb">
+            <CustomContent>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy" StartIcon="@Icons.Material.Filled.Upload"
+                           OnClick="@context.OpenFilePickerAsync">
+                    Välj Access-fil och jämför
+                </MudButton>
+            </CustomContent>
+            <SelectedTemplate></SelectedTemplate>
+        </MudFileUpload>
+        @if (busy)
+        {
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+            <MudText Typo="Typo.body2">@busyText</MudText>
+        }
+        else if (fileName is not null)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Jämförd fil: <b>@fileName</b>, @ArrivalText.Stockholm(comparedAt)</MudText>
+        }
+    </MudStack>
+</MudPaper>
+
+@if (comparison is not null)
+{
+    @if (!comparison.HadBaseline)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-3">
+            Första jämförelsen. Allt som skiljer visas, även sådant som har ändrats här i appen efter importen; det är märkt
+            <b>Konflikt</b> där ändringsloggen visar att någon har ändrat det här. Avvisa för att behålla appens uppgifter.
+            Nästa gång visas bara det som har ändrats i Access sedan dess.
+        </MudAlert>
+    }
+    @foreach (var w in comparison.Warnings)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@w</MudAlert>
+    }
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+        <MudChip T="string" Color="Color.Primary">@pending.Count att granska</MudChip>
+        @if (pending.Count(c => c.Conflict) is var conflicts and > 0)
+        {
+            <MudChip T="string" Color="Color.Warning">@conflicts @(conflicts == 1 ? "konflikt" : "konflikter")</MudChip>
+        }
+        <MudChip T="string" Variant="Variant.Outlined">@comparison.Unchanged oförändrade</MudChip>
+        @if (appliedCount > 0) { <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">@appliedCount genomförda</MudChip> }
+        @if (rejectedCount > 0) { <MudChip T="string" Variant="Variant.Outlined">@rejectedCount avvisade</MudChip> }
+    </MudStack>
+
+    @if (pending.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Class="mb-4">Inga skillnader kvar att granska. Appen stämmer med Access-filen.</MudAlert>
+    }
+    else
+    {
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudSelect T="AccessChangeKind?" @bind-Value="kindFilter" Label="Visa" Dense="true" Margin="Margin.Dense" Style="min-width: 200px" Clearable="true">
+                @foreach (var k in Enum.GetValues<AccessChangeKind>().Where(k => pending.Any(c => c.Kind == k)))
+                {
+                    <MudSelectItem T="AccessChangeKind?" Value="k">@KindText(k) (@pending.Count(c => c.Kind == k))</MudSelectItem>
+                }
+            </MudSelect>
+            <MudCheckBox T="bool" @bind-Value="conflictsOnly" Label="Bara konflikter" Dense="true" />
+            <MudSpacer />
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="SelectSafe">Markera alla utan konflikt</MudButton>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => selected.Clear()" Disabled="selected.Count == 0">Avmarkera</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="busy || selected.Count == 0" StartIcon="@Icons.Material.Filled.DoneAll"
+                       OnClick="ApplySelectedAsync">Godkänn markerade (@selected.Count)</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="busy || selected.Count == 0"
+                       OnClick="RejectSelectedAsync">Avvisa markerade</MudButton>
+        </MudStack>
+
+        <MudExpansionPanels MultiExpansion="true" Class="mb-6">
+            @foreach (var c in Visible)
+            {
+                var change = c;
+                <MudExpansionPanel @key="change.Id">
+                    <TitleContent>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                            <span @onclick:stopPropagation="true">
+                                <MudCheckBox T="bool" Value="selected.Contains(change.Id)" Disabled="!change.CanApply"
+                                             ValueChanged="on => Toggle(change.Id, on)" Dense="true" />
+                            </span>
+                            <MudChip T="string" Size="Size.Small" Color="TypeColor(change.Type)">@TypeText(change.Type)</MudChip>
+                            @if (change.Conflict) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">Konflikt</MudChip> }
+                            @if (!change.CanApply) { <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">Kan inte genomföras</MudChip> }
+                            <MudText Typo="Typo.subtitle1">@change.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@string.Join(", ", change.Fields.Select(f => f.Label))</MudText>
+                        </MudStack>
+                    </TitleContent>
+                    <ChildContent>
+                        @if (change.Conflict)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@change.ConflictReason</MudAlert>
+                        }
+                        @if (!change.CanApply)
+                        {
+                            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@change.CannotApplyReason</MudAlert>
+                        }
+                        @if (change.DependsOn is { } dep && pending.FirstOrDefault(p => p.Id == dep) is { } first)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Godkänns tillsammans med: @first.Title</MudAlert>
+                        }
+                        <MudSimpleTable Dense="true" Class="mb-3">
+                            <thead><tr><th>Fält</th><th>I appen nu</th><th>I Access</th></tr></thead>
+                            <tbody>
+                                @foreach (var f in change.Fields)
+                                {
+                                    <tr>
+                                        <td>@f.Label @if (f.ChangedInApp) { <MudTooltip Text="Ändrat i appen"><MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Warning" /></MudTooltip> }</td>
+                                        <td style="@(change.Type == AccessChangeType.Changed ? "text-decoration: line-through; color: var(--fs-muted)" : "")">@Show(f, f.AppValue, change.Type == AccessChangeType.Added)</td>
+                                        <td><b>@Show(f, f.AccessValue, change.Type == AccessChangeType.Removed)</b></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        <MudStack Row="true" Spacing="2">
+                            <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check"
+                                       Disabled="busy || !change.CanApply" OnClick="() => ApplyOneAsync(change)">
+                                @(change.Type == AccessChangeType.Removed && change.Kind == AccessChangeKind.Member ? "Godkänn (blir tidigare medlem)" : "Godkänn")
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Disabled="busy" OnClick="() => RejectOneAsync(change)">Avvisa, behåll appens</MudButton>
+                        </MudStack>
+                    </ChildContent>
+                </MudExpansionPanel>
+            }
+        </MudExpansionPanels>
+    }
+}
+
+<MudText Typo="Typo.h6" Class="mt-4">Logg</MudText>
+<MudText Typo="Typo.caption" Class="d-block mb-2 mud-text-secondary">
+    Allt som har godkänts eller avvisats. Godkända medlemsändringar syns också i medlemmens ändringslogg och ägarändringar i andelsloggen.
+    Personnummer och kontonummer visas aldrig, bara att de har ändrats.
+</MudText>
+@if (log.Count == 0)
+{
+    <MudText Typo="Typo.body2">Inget importerat ännu.</MudText>
+}
+else
+{
+    <MudTable Items="log" Dense="true" Hover="true" RowsPerPage="25" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Tid</MudTh><MudTh>Beslut</MudTh><MudTh>Vad</MudTh><MudTh>Ändringar</MudTh><MudTh>Av</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Tid" Style="white-space: nowrap">@ArrivalText.Stockholm(context.AtUtc)</MudTd>
+            <MudTd DataLabel="Beslut">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Applied ? Color.Success : Color.Default)">@(context.Applied ? "Genomförd" : "Avvisad")</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Vad">@context.Title</MudTd>
+            <MudTd DataLabel="Ändringar"><span style="font-size: .85em">@context.Details</span></MudTd>
+            <MudTd DataLabel="Av">@context.Actor</MudTd>
+        </RowTemplate>
+        <PagerContent><MudTablePager InfoFormat="{first_item}-{last_item} av {all_items}" RowsPerPageString="Rader per sida" /></PagerContent>
+    </MudTable>
+}
+
+@code {
+    /// <summary>The Access file of today is about 3 MB.</summary>
+    private const long MaxBytes = 200L * 1024 * 1024;
+
+    private MudFileUpload<IBrowserFile>? upload;
+    private AccessComparison? comparison;
+    private List<AccessChange> pending = [];
+    private readonly HashSet<string> selected = [];
+    private string? fileName;
+    private DateTime comparedAt;
+    private bool busy;
+    private string? busyText;
+    private int appliedCount, rejectedCount;
+    private AccessChangeKind? kindFilter;
+    private bool conflictsOnly;
+    private List<AccessImportDecision> log = [];
+
+    private IEnumerable<AccessChange> Visible => pending
+        .Where(c => kindFilter is null || c.Kind == kindFilter)
+        .Where(c => !conflictsOnly || c.Conflict);
+
+    protected override async Task OnInitializedAsync() => await LoadLogAsync();
+
+    private async Task LoadLogAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        log = await db.AccessImportDecisions.AsNoTracking().OrderByDescending(x => x.AtUtc).ThenByDescending(x => x.Id).Take(2000).ToListAsync();
+    }
+
+    private async Task<bool> IsSystemAdminAsync() =>
+        (await Auth.GetAuthenticationStateAsync()).User.IsInRole(Roles.SystemAdmin);
+
+    private async Task UploadAsync(IBrowserFile? file)
+    {
+        if (file is null || !await IsSystemAdminAsync()) return;
+        if (file.Size > MaxBytes)
+        {
+            Snackbar.Add("Filen är för stor (högst 200 MB).", Severity.Error);
+            return;
+        }
+        busy = true;
+        busyText = "Läser filen…";
+        StateHasChanged();
+        // App_Data is writable on the web host (the login keys live there) and never served to visitors.
+        var dir = Path.Combine(Env.ContentRootPath, "App_Data", "import");
+        var temp = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".accdb");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await using (var target = File.Create(temp))
+            await using (var source = file.OpenReadStream(MaxBytes))
+                await source.CopyToAsync(target);
+            var data = await Task.Run(() => AccessData.ReadFile(temp));
+            busyText = "Jämför…";
+            StateHasChanged();
+            await using var db = await Data.OpenAsync();
+            comparison = await AccessSync.CompareAsync(db, Protector, data);
+            pending = comparison.Changes.ToList();
+            selected.Clear();
+            appliedCount = rejectedCount = 0;
+            kindFilter = null;
+            fileName = file.Name;
+            comparedAt = DateTime.UtcNow;
+            Logger.LogInformation("Audit: {User} compared Access file {File}: {Changes} changes, {Unchanged} unchanged",
+                db.Actor, file.Name, pending.Count, comparison.Unchanged);
+        }
+        catch (InvalidDataException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not read Access file {File}", file.Name);
+            Snackbar.Add("Filen kunde inte läsas som en Access-databas. Är den lösenordsskyddad eller skadad?", Severity.Error);
+        }
+        finally
+        {
+            // The file holds personal data: never keep it on the server.
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            busy = false;
+            busyText = null;
+            // So the same file can be chosen again after a fix in Access.
+            if (upload is not null) await upload.ClearAsync();
+        }
+    }
+
+    private void Toggle(string id, bool on)
+    {
+        if (on) selected.Add(id); else selected.Remove(id);
+    }
+
+    private void SelectSafe()
+    {
+        foreach (var c in Visible.Where(c => c.CanApply && !c.Conflict)) selected.Add(c.Id);
+    }
+
+    private async Task ApplyOneAsync(AccessChange change)
+    {
+        var batch = new List<AccessChange>();
+        // A new ownership row needs its new member or share first: take them along.
+        for (var c = change; c is not null; c = c.DependsOn is { } d ? pending.FirstOrDefault(p => p.Id == d) : null)
+            batch.Insert(0, c);
+        await ApplyAsync(batch);
+    }
+
+    private async Task ApplySelectedAsync()
+    {
+        var chosen = pending.Where(c => selected.Contains(c.Id)).ToList();
+        var conflicts = chosen.Count(c => c.Conflict);
+        var ok = await Dialogs.ShowMessageBoxAsync("Godkänn markerade",
+            $"{chosen.Count} ändringar förs in i appen" + (conflicts > 0 ? $", varav {conflicts} skriver över ändringar som gjorts i appen" : "") + ".",
+            yesText: "Godkänn", cancelText: "Avbryt");
+        if (ok != true) return;
+        await ApplyAsync(chosen);
+    }
+
+    private async Task ApplyAsync(List<AccessChange> batch)
+    {
+        if (!await IsSystemAdminAsync()) return;
+        busy = true;
+        busyText = $"För in {batch.Count} ändringar…";
+        StateHasChanged();
+        var errors = new List<string>();
+        try
+        {
+            // Weeks and shares before members, members before their ownership rows.
+            foreach (var c in batch.OrderBy(c => c.Kind).ThenBy(c => c.Type))
+            {
+                if (!pending.Contains(c)) continue;
+                if (c.DependsOn is { } dep && pending.Any(p => p.Id == dep) && batch.All(b => b.Id != dep))
+                {
+                    errors.Add($"{c.Title}: godkänn först {pending.First(p => p.Id == dep).Title}.");
+                    continue;
+                }
+                await using var db = await Data.OpenAsync();
+                var result = await AccessSync.ApplyAsync(db, Protector, c, fileName);
+                if (result.Count > 0)
+                {
+                    errors.Add($"{c.Title}: {string.Join(" ", result)}");
+                    continue;
+                }
+                Logger.LogInformation("Audit: {User} applied Access change {Change}", db.Actor, c.Id);
+                pending.Remove(c);
+                selected.Remove(c.Id);
+                appliedCount++;
+            }
+        }
+        finally
+        {
+            busy = false;
+            busyText = null;
+        }
+        await LoadLogAsync();
+        foreach (var e in errors.Take(5)) Snackbar.Add(e, Severity.Error);
+        if (errors.Count > 5) Snackbar.Add($"Ytterligare {errors.Count - 5} ändringar kunde inte genomföras.", Severity.Error);
+        if (errors.Count == 0) Snackbar.Add(batch.Count == 1 ? "Ändringen är genomförd." : $"{batch.Count} ändringar är genomförda.", Severity.Success);
+    }
+
+    private Task RejectOneAsync(AccessChange change) => RejectAsync([change]);
+
+    private Task RejectSelectedAsync() => RejectAsync(pending.Where(c => selected.Contains(c.Id)).ToList());
+
+    private async Task RejectAsync(List<AccessChange> batch)
+    {
+        if (!await IsSystemAdminAsync()) return;
+        busy = true;
+        try
+        {
+            foreach (var c in batch)
+            {
+                await using var db = await Data.OpenAsync();
+                await AccessSync.RejectAsync(db, c, fileName);
+                Logger.LogInformation("Audit: {User} rejected Access change {Change}", db.Actor, c.Id);
+                pending.Remove(c);
+                selected.Remove(c.Id);
+                rejectedCount++;
+            }
+        }
+        finally { busy = false; }
+        await LoadLogAsync();
+        Snackbar.Add(batch.Count == 1 ? "Avvisad. Appens uppgifter behålls." : $"{batch.Count} ändringar avvisade.", Severity.Info);
+    }
+
+    private static string Show(AccessFieldDiff f, string? value, bool notApplicable) =>
+        notApplicable ? "" : f.Sensitive ? (value is null ? "–" : "(finns, visas inte)") : value ?? "–";
+
+    private static string KindText(AccessChangeKind k) => k switch
+    {
+        AccessChangeKind.Member => "Medlemmar",
+        AccessChangeKind.Ownership => "Ägarrader",
+        AccessChangeKind.Share => "Andelar",
+        AccessChangeKind.Week => "Veckor",
+        AccessChangeKind.FeeYear => "Avgiftsår",
+        _ => "Övriga kontakter",
+    };
+
+    private static string TypeText(AccessChangeType t) => t switch
+    {
+        AccessChangeType.Added => "Ny",
+        AccessChangeType.Changed => "Ändrad",
+        _ => "Borttagen i Access",
+    };
+
+    private static Color TypeColor(AccessChangeType t) => t switch
+    {
+        AccessChangeType.Added => Color.Success,
+        AccessChangeType.Changed => Color.Info,
+        _ => Color.Error,
+    };
+}
