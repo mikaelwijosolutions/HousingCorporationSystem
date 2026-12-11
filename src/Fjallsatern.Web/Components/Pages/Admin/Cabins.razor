@@ -34,7 +34,7 @@
     </MudStack>
 </MudPaper>
 
-<MudDataGrid T="OccupancyRow" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null"
+<MudDataGrid T="OccupancyRow" Culture="SwedishCulture.Culture" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null"
              SortMode="SortMode.Single">
     <Columns>
         <TemplateColumn Title="Vecka" SortBy="r => r.WeekNumber">

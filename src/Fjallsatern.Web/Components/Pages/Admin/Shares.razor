@@ -31,7 +31,7 @@
     @if (week is int wk) { <span> vecka @wk</span> }
 </MudText>
 
-<MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
+<MudDataGrid T="Row" Culture="SwedishCulture.Culture" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
              HorizontalScrollbar="true">
     <Columns>
         <TemplateColumn Title="Andel" SortBy="r => r.SearchCode" HeaderStyle="@Nowrap" CellStyle="@Nowrap">

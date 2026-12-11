@@ -25,7 +25,7 @@
     </AuthorizeView>
 </MudStack>
 
-<MudDataGrid T="Row" Items="Filtered" Dense="true" Hover="true" RowsPerPage="25" Loading="rows is null" SortMode="SortMode.Single">
+<MudDataGrid T="Row" Culture="SwedishCulture.Culture" Items="Filtered" Dense="true" Hover="true" RowsPerPage="25" Loading="rows is null" SortMode="SortMode.Single">
     <Columns>
         <PropertyColumn Property="r => r.Code" Title="Ägar-id" />
         <PropertyColumn Property="r => r.Name" Title="Namn" />
