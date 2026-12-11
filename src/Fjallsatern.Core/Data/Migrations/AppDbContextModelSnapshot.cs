@@ -592,6 +592,9 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Property<bool>("IsBoardMember")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<bool>("IsTemporary")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -892,6 +895,191 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.HasIndex("ToMemberId");
 
                     b.ToTable("OwnershipTransfers", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalOffer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("OfferedBy")
+                        .HasMaxLength(130)
+                        .HasColumnType("varchar(130)");
+
+                    b.Property<int?>("OfferedByMemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareWeekId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OfferedByMemberId");
+
+                    b.HasIndex("ShareId");
+
+                    b.HasIndex("Status", "Year");
+
+                    b.HasIndex("ShareWeekId", "Year", "Status");
+
+                    b.ToTable("RentalOffers", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("CreatedMember")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("DecidedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<decimal?>("Fee")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<DateTime>("GdprAcceptedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("GdprVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int?>("Guests")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<bool>("LoginReady")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("MobilePhone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<DateTime?>("PaidOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("PostalAddress")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.Property<string>("Remark")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StreetAddress")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.ToTable("RentalRequests", (string)null);
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalRequestWeek", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OfferId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ShareWeekId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId");
+
+                    b.HasIndex("MemberId", "Status");
+
+                    b.HasIndex("ShareWeekId", "Year", "Status");
+
+                    b.ToTable("RentalRequestWeeks", (string)null);
                 });
 
             modelBuilder.Entity("Fjallsatern.Core.Domain.Share", b =>
@@ -1352,6 +1540,58 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Navigation("Share");
                 });
 
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalOffer", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.Member", null)
+                        .WithMany()
+                        .HasForeignKey("OfferedByMemberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fjallsatern.Core.Domain.Share", null)
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.ShareWeek", "ShareWeek")
+                        .WithMany()
+                        .HasForeignKey("ShareWeekId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ShareWeek");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalRequest", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalRequestWeek", b =>
+                {
+                    b.HasOne("Fjallsatern.Core.Domain.RentalRequest", "Request")
+                        .WithMany("Weeks")
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fjallsatern.Core.Domain.ShareWeek", "ShareWeek")
+                        .WithMany()
+                        .HasForeignKey("ShareWeekId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Request");
+
+                    b.Navigation("ShareWeek");
+                });
+
             modelBuilder.Entity("Fjallsatern.Core.Domain.ShareInterest", b =>
                 {
                     b.HasOne("Fjallsatern.Core.Domain.ShareListing", "Listing")
@@ -1475,6 +1715,11 @@ namespace Fjallsatern.Core.Data.Migrations
             modelBuilder.Entity("Fjallsatern.Core.Domain.Ownership", b =>
                 {
                     b.Navigation("Invoices");
+                });
+
+            modelBuilder.Entity("Fjallsatern.Core.Domain.RentalRequest", b =>
+                {
+                    b.Navigation("Weeks");
                 });
 
             modelBuilder.Entity("Fjallsatern.Core.Domain.Share", b =>

@@ -20,6 +20,15 @@ public sealed record SettingsValues
     /// <summary>Where check-out reports (utcheckningar) are e-mailed. Several separated by comma. Empty = no e-mail.</summary>
     public string? CheckOutEmail { get; init; }
 
+    /// <summary>Where new rental requests (intresseanmälningar) are e-mailed. Several separated by comma. Empty = no e-mail.</summary>
+    public string? RentalEmail { get; init; }
+
+    /// <summary>Suggested rent for one week (kr), filled in when an administrator approves a rental.</summary>
+    public int RentalWeekPrice { get; init; } = 5000;
+
+    /// <summary>How to pay the rent, sent with an approval, e.g. "Betala till bankgiro 123-4567 senast 30 dagar före ankomst".</summary>
+    public string? RentalPaymentInfo { get; init; }
+
     /// <summary>The association's contact address, shown in the footer.</summary>
     public string ContactEmail { get; init; } = "info@fjallsatern.se";
 
@@ -57,6 +66,9 @@ public sealed record SettingsValues
     /// <summary>The addresses in <see cref="ArrivalEmail"/>.</summary>
     public IReadOnlyList<string> ArrivalRecipients => SystemSettings.SplitEmails(ArrivalEmail);
 
+    /// <summary>The addresses in <see cref="RentalEmail"/>.</summary>
+    public IReadOnlyList<string> RentalRecipients => SystemSettings.SplitEmails(RentalEmail);
+
     /// <summary>The addresses in <see cref="CheckOutEmail"/>.</summary>
     public IReadOnlyList<string> CheckOutRecipients => SystemSettings.SplitEmails(CheckOutEmail);
 }
@@ -71,6 +83,9 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
     private const string FirewoodKey = "Arrival.FirewoodCartonPrice";
     private const string ArrivalEmailKey = "Arrival.NotifyEmail";
     private const string CheckOutEmailKey = "CheckOut.NotifyEmail";
+    private const string RentalEmailKey = "Rental.NotifyEmail";
+    private const string RentalPriceKey = "Rental.WeekPrice";
+    private const string RentalPaymentKey = "Rental.PaymentInfo";
     private const string ContactEmailKey = "Association.ContactEmail";
     private const string NameKey = "Association.Name";
     private const string ShortNameKey = "Association.ShortName";
@@ -104,6 +119,9 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
             FirewoodCartonPrice = Int(rows, FirewoodKey) ?? defaults.FirewoodCartonPrice,
             ArrivalEmail = rows.TryGetValue(ArrivalEmailKey, out var a) ? a : defaults.ArrivalEmail,
             CheckOutEmail = rows.TryGetValue(CheckOutEmailKey, out var o) ? o : defaults.CheckOutEmail,
+            RentalEmail = rows.TryGetValue(RentalEmailKey, out var re) ? re : defaults.RentalEmail,
+            RentalWeekPrice = Int(rows, RentalPriceKey) ?? defaults.RentalWeekPrice,
+            RentalPaymentInfo = Text(rows, RentalPaymentKey, defaults.RentalPaymentInfo),
             ContactEmail = rows.GetValueOrDefault(ContactEmailKey) is { Length: > 0 } ce ? ce : defaults.ContactEmail,
             AssociationName = rows.GetValueOrDefault(NameKey) is { Length: > 0 } name ? name : defaults.AssociationName,
             ShortName = rows.GetValueOrDefault(ShortNameKey) is { Length: > 0 } sn ? sn : defaults.ShortName,
@@ -135,6 +153,9 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         if (v.FirewoodCartonPrice is < 0 or > 100_000) errors.Add("Priset för en kartong ved ska vara mellan 0 och 100 000 kr.");
         CheckEmails(errors, "Ankomstanmälningar skickas till", v.ArrivalEmail);
         CheckEmails(errors, "Utcheckningar skickas till", v.CheckOutEmail);
+        CheckEmails(errors, "Intresseanmälningar skickas till", v.RentalEmail);
+        if (v.RentalWeekPrice is < 0 or > 1_000_000) errors.Add("Hyran per vecka ska vara mellan 0 och 1 000 000 kr.");
+        if (v.RentalPaymentInfo?.Trim().Length > 1000) errors.Add("Betalningsuppgifterna får vara högst 1000 tecken.");
         if (string.IsNullOrWhiteSpace(v.ContactEmail)) errors.Add("Ange föreningens e-postadress.");
         else CheckEmails(errors, "Föreningens e-post", v.ContactEmail);
         if (string.IsNullOrWhiteSpace(v.AssociationName)) errors.Add("Ange föreningens namn.");
@@ -170,6 +191,9 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         Set(FirewoodKey, v.FirewoodCartonPrice.ToString(CultureInfo.InvariantCulture));
         Set(ArrivalEmailKey, JoinEmails(v.ArrivalEmail));
         Set(CheckOutEmailKey, JoinEmails(v.CheckOutEmail));
+        Set(RentalEmailKey, JoinEmails(v.RentalEmail));
+        Set(RentalPriceKey, v.RentalWeekPrice.ToString(CultureInfo.InvariantCulture));
+        Set(RentalPaymentKey, Clean(v.RentalPaymentInfo));
         Set(ContactEmailKey, v.ContactEmail.Trim());
         Set(NameKey, v.AssociationName.Trim());
         Set(ShortNameKey, v.ShortName.Trim());

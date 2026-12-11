@@ -38,6 +38,12 @@ public class Member
     public string? SpirisCustomerNumber { get; set; }
     public MemberStatus Status { get; set; }
 
+    /// <summary>
+    /// Tillfällig medlem: created by a rental request from someone not in the register. Owns nothing; can log in
+    /// to follow the request and send the arrival notice for weeks they rent.
+    /// </summary>
+    public bool IsTemporary { get; set; }
+
     public List<Ownership> Ownerships { get; set; } = [];
 
     public string FullName => $"{FirstName} {LastName}".Trim();

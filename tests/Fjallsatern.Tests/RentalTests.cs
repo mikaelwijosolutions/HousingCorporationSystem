@@ -1,0 +1,233 @@
+using System.Security.Cryptography;
+using Fjallsatern.Core.Data;
+using Fjallsatern.Core.Domain;
+using Fjallsatern.Core.Security;
+using Fjallsatern.Core.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fjallsatern.Tests;
+
+public class RentalTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 10); // week 50
+
+    private static readonly AesGcmFieldProtector Protector = new(new FieldProtectorOptions
+    {
+        EncryptionKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+        LookupKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+    });
+
+    /// <summary>
+    /// Anna's share 101 has week 2 in house 1. The association (category 22) owns share 103 with week 2 and
+    /// week 3 in house 3.
+    /// </summary>
+    private static async Task<(int Anna2, int Assoc2, int Assoc3)> SeedAsync(TestDb t)
+    {
+        await using var db = await t.Factory.CreateAsync(DataScope.Staff);
+        db.Weeks.Add(new Week { Number = 3, ValuePoints = 10 });
+        var s3 = new Share { Id = 103, House = 3, SearchCode = "0302030000", SharePercent = 2m, WeekCount = 2 };
+        db.Shares.Add(s3);
+        var brf = new Member { MemberCode = "brffs", FirstName = "Brf", LastName = "Fjällsätern" };
+        db.Members.Add(brf);
+        db.Ownerships.Add(new Ownership { Member = brf, Share = s3, SearchCode = s3.SearchCode, Category = OwnerCategory.Arrival });
+        var a = new ShareWeek { ShareId = 101, House = 1, WeekNumber = 2 };
+        var b = new ShareWeek { ShareId = 103, House = 3, WeekNumber = 2 };
+        var c = new ShareWeek { ShareId = 103, House = 3, WeekNumber = 3 };
+        db.ShareWeeks.AddRange(a, b, c);
+        // Anna has a personnummer and e-mail in the register.
+        var anna = await db.Members.SingleAsync(m => m.Id == t.AnnaId);
+        anna.PersonalNumberEncrypted = Protector.Encrypt("19680202-0575");
+        anna.PersonalNumberLookup = Protector.PersonalNumberLookup("19680202-0575");
+        anna.Email = "anna@example.se";
+        await db.SaveChangesAsync();
+        return (a.Id, b.Id, c.Id);
+    }
+
+    private static RentalApplication Application(string pn, string email, params string[] keys) => new()
+    {
+        FirstName = "Cecilia", LastName = "Hyrgäst", PersonalNumber = pn, StreetAddress = "Storgatan 1",
+        PostalAddress = "123 45 Staden", Email = email, MobilePhone = "070-123 45 67", GdprAccepted = true,
+        WeekKeys = [.. keys],
+    };
+
+    [Fact]
+    public async Task Public_list_has_association_weeks_and_open_offers_only()
+    {
+        using var t = new TestDb();
+        var (anna2, assoc2, assoc3) = await SeedAsync(t);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+
+        var keys = (await RentalService.GetAvailableAsync(staff, Today)).Select(w => w.Key).ToList();
+        Assert.Contains($"{assoc2}:2027", keys);
+        Assert.Contains($"{assoc3}:2027", keys);
+        Assert.DoesNotContain(keys, k => k.StartsWith($"{anna2}:"));
+
+        // Anna puts her week out; then it is listed, and gone again when she takes it back.
+        int offerId;
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+            offerId = await RentalService.OfferAsync(m, anna2, 2027, "Vi åker inte i år", "Anna A", Today);
+        var offered = Assert.Single(await RentalService.GetAvailableAsync(staff, Today), w => w.ShareWeekId == anna2);
+        Assert.False(offered.AssociationWeek);
+        Assert.Equal(new DateOnly(2027, 1, 9), offered.Start);
+
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+            await RentalService.WithdrawOfferAsync(m, offerId);
+        Assert.DoesNotContain(await RentalService.GetAvailableAsync(staff, Today), w => w.ShareWeekId == anna2);
+    }
+
+    [Fact]
+    public async Task Only_owners_can_put_a_week_out()
+    {
+        using var t = new TestDb();
+        var (anna2, _, _) = await SeedAsync(t);
+        await using var bertil = await t.Factory.CreateAsync(DataScope.ForMember(t.BertilId));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RentalService.OfferAsync(bertil, anna2, 2027, null, "Bertil", Today));
+        // Nor a week that has already started.
+        await using var anna = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RentalService.OfferAsync(anna, anna2, 2026, null, "Anna", Today));
+    }
+
+    [Fact]
+    public async Task New_person_becomes_temporary_member_with_a_pending_request()
+    {
+        using var t = new TestDb();
+        var (_, assoc2, assoc3) = await SeedAsync(t);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+
+        var result = await RentalService.SubmitAsync(staff, Protector,
+            Application("19900101-1234", "cecilia@example.se", $"{assoc2}:2027", $"{assoc3}:2027"), Today);
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+        Assert.True(result.LoginReady);
+        var member = await staff.Members.SingleAsync(m => m.Id == result.MemberId);
+        Assert.True(member.IsTemporary);
+        Assert.Equal(MemberStatus.Active, member.Status);
+        Assert.Equal("cecilia@example.se", member.Email);
+        Assert.Equal(Protector.PersonalNumberLookup("9001011234"), member.PersonalNumberLookup);
+        var request = await staff.RentalRequests.Include(r => r.Weeks).SingleAsync();
+        Assert.Equal(RentalRequestStatus.Pending, request.Status);
+        Assert.True(request.CreatedMember);
+        Assert.Equal(RentalService.GdprVersion, request.GdprVersion);
+        Assert.All(request.Weeks, w => Assert.Equal(member.Id, w.MemberId));
+        Assert.Equal(2, request.Weeks.Count);
+    }
+
+    [Fact]
+    public async Task Form_is_checked_and_only_available_weeks_can_be_asked_for()
+    {
+        using var t = new TestDb();
+        var (anna2, assoc2, _) = await SeedAsync(t);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+
+        var noGdpr = Application("19900101-1234", "c@example.se", $"{assoc2}:2027");
+        noGdpr.GdprAccepted = false;
+        noGdpr.MobilePhone = "";
+        var r1 = await RentalService.SubmitAsync(staff, Protector, noGdpr, Today);
+        Assert.Contains(r1.Errors, e => e.Contains("personuppgifter"));
+        Assert.Contains(r1.Errors, e => e.Contains("mobilnummer"));
+
+        // Anna's week is not out for rental.
+        var r2 = await RentalService.SubmitAsync(staff, Protector, Application("19900101-1234", "c@example.se", $"{anna2}:2027"), Today);
+        Assert.False(r2.Succeeded);
+        Assert.Empty(await staff.RentalRequests.ToListAsync());
+        Assert.False(await staff.Members.AnyAsync(m => m.IsTemporary));
+    }
+
+    [Fact]
+    public async Task Known_personnummer_is_linked_but_never_changes_the_register_or_gets_a_login_for_another_email()
+    {
+        using var t = new TestDb();
+        var (_, assoc2, _) = await SeedAsync(t);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+
+        var result = await RentalService.SubmitAsync(staff, Protector, Application("680202-0575", "someone@else.se", $"{assoc2}:2027"), Today);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(t.AnnaId, result.MemberId);
+        Assert.False(result.LoginReady);
+        var anna = await staff.Members.SingleAsync(m => m.Id == t.AnnaId);
+        Assert.Equal("anna@example.se", anna.Email);
+        Assert.Equal("Anna", anna.FirstName);
+        Assert.False(anna.IsTemporary);
+        var request = await staff.RentalRequests.SingleAsync();
+        Assert.False(request.CreatedMember);
+        Assert.NotNull(request.Remark);
+        Assert.Equal("someone@else.se", request.Email);
+
+        // With the register's own e-mail a login may be made.
+        var again = await RentalService.SubmitAsync(staff, Protector, Application("680202-0575", "ANNA@example.se", $"{assoc2}:2027"), Today);
+        Assert.True(again.LoginReady);
+    }
+
+    [Fact]
+    public async Task Approved_week_is_the_renters_on_mina_sidor_and_closed_to_others()
+    {
+        using var t = new TestDb();
+        var (anna2, _, _) = await SeedAsync(t);
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+            await RentalService.OfferAsync(m, anna2, 2027, null, "Anna A", Today);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+        var sent = await RentalService.SubmitAsync(staff, Protector, Application("19900101-1234", "c@example.se", $"{anna2}:2027"), Today);
+        var other = await RentalService.SubmitAsync(staff, Protector, Application("19850505-5555", "d@example.se", $"{anna2}:2027"), Today);
+        var request = await staff.RentalRequests.Include(r => r.Weeks).SingleAsync(r => r.Id == sent.RequestId);
+
+        Assert.Empty(await RentalService.ApproveAsync(staff, request.Id, [request.Weeks[0].Id], 4500, "Välkommen!", "admin@x.se"));
+
+        var renterId = sent.MemberId!.Value;
+        await using (var renter = await t.Factory.CreateAsync(DataScope.ForMember(renterId)))
+        {
+            var week = Assert.Single(await new ArrivalService().GetMyWeeksAsync(renter, Today));
+            Assert.Equal(WeekRental.Rented, week.Rental);
+            Assert.Equal((1, 2, 2027), (week.House, week.WeekNumber, week.Year));
+            await new ArrivalService().RegisterArrivalAsync(renter, anna2, 2027,
+                new ArrivalDetails("Cecilia", null, "0701234567", 4, null, false, 0, 0, null), "Cecilia Hyrgäst", Today);
+            Assert.Equal(ArrivalStatus.Coming, Assert.Single(await renter.ArrivalNotices.ToListAsync()).Status);
+            var mine = Assert.Single(await renter.RentalRequests.ToListAsync());
+            Assert.Equal(4500m, mine.Fee);
+        }
+
+        // The owner sees the week as rented out, without the renter's arrival details, and can't answer for it.
+        await using (var anna = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+        {
+            var week = Assert.Single(await new ArrivalService().GetMyWeeksAsync(anna, Today), w => w.ShareWeekId == anna2);
+            Assert.Equal(WeekRental.RentedOut, week.Rental);
+            Assert.Null(week.Notice);
+            Assert.False(week.IsMine);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new ArrivalService().SetAsync(anna, anna2, 2027, ArrivalStatus.Coming, null, "Anna", Today));
+            Assert.Empty(await anna.RentalRequests.ToListAsync());
+        }
+
+        Assert.Equal(RentalOfferStatus.Rented, (await staff.RentalOffers.SingleAsync()).Status);
+        Assert.DoesNotContain(await RentalService.GetAvailableAsync(staff, Today), w => w.ShareWeekId == anna2);
+
+        // The second request for the same week can't be approved, and the list says why.
+        var row = Assert.Single(await RentalService.ListAsync(staff, false));
+        Assert.Equal(other.RequestId, row.Request.Id);
+        Assert.NotNull(Assert.Single(row.Weeks).Conflict);
+        Assert.NotEmpty(await RentalService.ApproveAsync(staff, row.Request.Id, [row.Weeks[0].Week.Id], null, null, "admin@x.se"));
+        Assert.Empty(await RentalService.DeclineAsync(staff, row.Request.Id, "Tyvärr redan uthyrd.", "admin@x.se"));
+        var declined = await staff.RentalRequests.Include(r => r.Weeks).SingleAsync(r => r.Id == other.RequestId);
+        Assert.Equal(RentalRequestStatus.Declined, declined.Status);
+        Assert.All(declined.Weeks, w => Assert.Equal(RentalWeekStatus.Declined, w.Status));
+    }
+
+    [Fact]
+    public async Task Members_never_see_each_others_requests_and_only_staff_decide()
+    {
+        using var t = new TestDb();
+        var (_, assoc2, _) = await SeedAsync(t);
+        await using (var staff = await t.Factory.CreateAsync(DataScope.Staff))
+            await RentalService.SubmitAsync(staff, Protector, Application("680202-0575", "anna@example.se", $"{assoc2}:2027"), Today);
+
+        await using var bertil = await t.Factory.CreateAsync(DataScope.ForMember(t.BertilId));
+        Assert.Empty(await bertil.RentalRequests.ToListAsync());
+        Assert.Empty(await bertil.RentalRequestWeeks.ToListAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RentalService.ListAsync(bertil, true));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RentalService.ApproveAsync(bertil, 1, [1], null, null, "x"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RentalService.GetAvailableAsync(bertil, Today));
+
+        await using var anna = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        Assert.Single(await anna.RentalRequests.ToListAsync());
+    }
+}

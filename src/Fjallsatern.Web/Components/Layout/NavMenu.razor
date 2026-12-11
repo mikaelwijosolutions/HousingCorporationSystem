@@ -6,6 +6,7 @@
 
 <MudNavMenu Class="fs-nav">
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Home">Start</MudNavLink>
+    <MudNavLink Href="hyr-en-vecka" Icon="@Icons.Material.Outlined.HolidayVillage">Hyr en vecka</MudNavLink>
     <AuthorizeView Policy="@Policies.Member">
         <MudNavLink Href="mina-sidor" Icon="@Icons.Material.Outlined.Person">Mina sidor</MudNavLink>
         <MudNavLink Href="ankomstanmalan" Icon="@Icons.Material.Outlined.HowToReg">Ankomstanmälan</MudNavLink>
@@ -32,6 +33,15 @@
                     @if (pendingChanges > 0)
                     {
                         <span class="fs-nav-count" title="@($"{pendingChanges} ändringar väntar på godkännande")">@pendingChanges</span>
+                    }
+                </span>
+            </MudNavLink>
+            <MudNavLink Href="admin/uthyrning" Icon="@Icons.Material.Outlined.Key">
+                <span style="display:flex; align-items:center; width:100%">
+                    Uthyrning
+                    @if (pendingRentals > 0)
+                    {
+                        <span class="fs-nav-count" title="@($"{pendingRentals} intresseanmälningar väntar på besked")">@pendingRentals</span>
                     }
                 </span>
             </MudNavLink>
@@ -69,6 +79,7 @@
     private bool isAdmin;
     private int unseen;
     private int pendingChanges;
+    private int pendingRentals;
 
     protected override async Task OnInitializedAsync()
     {
@@ -86,8 +97,9 @@
             await using var db = await Factory.CreateAsync(DataScope.Staff);
             unseen = await Arrivals.CountUnseenAsync(db);
             pendingChanges = await MemberChangeRequests.CountPendingAsync(db);
+            pendingRentals = await RentalService.CountPendingAsync(db);
         }
-        catch (Exception) { unseen = 0; pendingChanges = 0; } // the menu must render even if the database is unavailable
+        catch (Exception) { unseen = 0; pendingChanges = 0; pendingRentals = 0; } // the menu must render even if the database is unavailable
     }
 
     private void OnInboxChanged() => _ = InvokeAsync(async () =>

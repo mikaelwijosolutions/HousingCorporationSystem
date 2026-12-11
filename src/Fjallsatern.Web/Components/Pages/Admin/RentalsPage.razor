@@ -1,0 +1,334 @@
+@page "/admin/uthyrning"
+@attribute [Authorize(Policy = Policies.Admin)]
+@implements IDisposable
+@inject MemberData Data
+@inject RentalWorkflow Workflow
+@inject SystemSettings Settings
+@inject AdminInboxSignal Inbox
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>Uthyrning</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Uthyrning</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 52rem">
+    Intresseanmälningar från sidan <MudLink Href="hyr-en-vecka" Typo="Typo.body2" Target="_blank">Hyr en vecka</MudLink>, där vem som helst
+    kan anmäla intresse för föreningens egna veckor och veckor som ägare har lagt ut för uthyrning. Godkänn de veckor som ska hyras ut,
+    ange avgiften och ett meddelande, eller avböj. Personen får besked via e-post, och en godkänd vecka syns på hens Mina sidor
+    där ankomstanmälan görs.
+</MudText>
+
+<MudTabs Elevation="0" Rounded="true" PanelClass="pt-4">
+    <MudTabPanel Text="@($"Intresseanmälningar{(pendingCount > 0 ? $" ({pendingCount})" : "")}")">
+        <MudSwitch T="bool" Value="showClosed" ValueChanged="ToggleClosed" Color="Color.Primary" Label="Visa även avgjorda" Class="mb-3" />
+        @if (rows is null)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (rows.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success">@(showClosed ? "Inga intresseanmälningar ännu." : "Inga intresseanmälningar väntar på besked.")</MudAlert>
+        }
+        else
+        {
+            <MudExpansionPanels MultiExpansion="true">
+                @foreach (var row in rows)
+                {
+                    var r = row.Request;
+                    var d = Decision(row);
+                    <MudExpansionPanel @key="r.Id">
+                        <TitleContent>
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                                <MudChip T="string" Size="Size.Small" Color="RentalText.StatusColor(r.Status)">@RentalText.Status(r.Status)</MudChip>
+                                <MudText Typo="Typo.subtitle1"><b>Ärende @r.Id</b> · @r.FullName</MudText>
+                                @if (row.MemberIsTemporary) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Tillfällig medlem</MudChip> }
+                                @if (r.Remark is not null) { <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Warning">Kontrollera</MudChip> }
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    @string.Join(", ", row.Weeks.Select(w => $"stuga {w.House} v{w.WeekNumber} {w.Week.Year}"))
+                                </MudText>
+                                <MudSpacer />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@ArrivalText.Stockholm(r.CreatedAtUtc)</MudText>
+                            </MudStack>
+                        </TitleContent>
+                        <ChildContent>
+                            <MudGrid Spacing="3">
+                                <MudItem xs="12" md="6">
+                                    <MudText Typo="Typo.subtitle2" GutterBottom="true">Uppgifter i anmälan</MudText>
+                                    <MudSimpleTable Dense="true" Class="mb-3">
+                                        <tbody>
+                                            <tr><td>Namn</td><td>@r.FullName</td></tr>
+                                            <tr><td>Adress</td><td>@r.StreetAddress, @r.PostalAddress</td></tr>
+                                            <tr><td>E-post</td><td><MudLink Href="@($"mailto:{r.Email}")" Typo="Typo.body2">@r.Email</MudLink></td></tr>
+                                            <tr><td>Mobil</td><td>@r.MobilePhone</td></tr>
+                                            @if (r.Phone is not null) { <tr><td>Telefon</td><td>@r.Phone</td></tr> }
+                                            @if (r.Guests is not null) { <tr><td>Antal personer</td><td>@r.Guests</td></tr> }
+                                            @if (r.Message is not null) { <tr><td>Meddelande</td><td style="white-space: pre-line">@r.Message</td></tr> }
+                                            <tr><td>GDPR</td><td>Godkänd @ArrivalText.Stockholm(r.GdprAcceptedAtUtc) (version @r.GdprVersion)</td></tr>
+                                            <tr>
+                                                <td>Medlem</td>
+                                                <td>
+                                                    <MudLink Href="@($"admin/medlemmar/{r.MemberId}")" Typo="Typo.body2">@row.MemberCode</MudLink>
+                                                    @(r.CreatedMember ? " (ny, tillfällig medlem)" : " (fanns redan i registret)")
+                                                    @if (!r.LoginReady) { <span> · ingen inloggning skapad</span> }
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </MudSimpleTable>
+                                    @if (r.Remark is not null)
+                                    {
+                                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@r.Remark</MudAlert>
+                                    }
+                                </MudItem>
+                                <MudItem xs="12" md="6">
+                                    <MudText Typo="Typo.subtitle2" GutterBottom="true">Veckor</MudText>
+                                    @foreach (var w in row.Weeks)
+                                    {
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
+                                            @if (r.Status == RentalRequestStatus.Pending)
+                                            {
+                                                <MudCheckBox T="bool" Value="d.Weeks.Contains(w.Week.Id)" ValueChanged="on => SetWeek(d, w.Week.Id, on)" Dense="true" />
+                                            }
+                                            else
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="RentalText.WeekStatusColor(w.Week.Status)">@RentalText.WeekStatus(w.Week.Status)</MudChip>
+                                            }
+                                            <div>
+                                                <b>Stuga @w.House, vecka @w.WeekNumber @w.Week.Year</b>
+                                                <span class="mud-text-secondary"> @RentalText.Dates(w.Week.Year, w.WeekNumber)</span>
+                                                <div class="mud-text-secondary" style="font-size: .85rem">
+                                                    @(w.AssociationWeek ? "Föreningens vecka" : "Uthyrningsuppdrag från ägare")
+                                                </div>
+                                                @if (w.Conflict is not null)
+                                                {
+                                                    <MudText Typo="Typo.caption" Color="Color.Error">@w.Conflict</MudText>
+                                                }
+                                            </div>
+                                        </MudStack>
+                                    }
+
+                                    @if (r.Status == RentalRequestStatus.Pending)
+                                    {
+                                        <MudNumericField T="decimal?" @bind-Value="d.Fee" Label="Avgift att betala (kr)" Min="0" Class="mt-3"
+                                                         HelperText="@($"Förslag: {settings.RentalWeekPrice:N0} kr per vecka (Systeminställningar)")" />
+                                        <MudTextField @bind-Value="d.Note" Label="Meddelande till personen" Lines="3" MaxLength="1000" Class="mt-2"
+                                                      HelperText="Skickas med beskedet, t.ex. förklaring eller praktisk information" />
+                                        <MudStack Row="true" Spacing="2" Class="mt-3">
+                                            <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check"
+                                                       Disabled="busy || d.Weeks.Count == 0" OnClick="() => ApproveAsync(row, d)">
+                                                Godkänn @(d.Weeks.Count == row.Weeks.Count ? "" : $"{d.Weeks.Count} av {row.Weeks.Count} veckor")
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close"
+                                                       Disabled="busy" OnClick="() => DeclineAsync(row, d)">Avböj</MudButton>
+                                        </MudStack>
+                                    }
+                                    else
+                                    {
+                                        <MudSimpleTable Dense="true" Class="mt-3">
+                                            <tbody>
+                                                <tr><td>Beslut</td><td>@RentalText.Status(r.Status) @(r.DecidedAtUtc is { } at ? ArrivalText.Stockholm(at) : "") av @r.DecidedBy</td></tr>
+                                                @if (r.DecisionNote is not null) { <tr><td>Meddelande</td><td style="white-space: pre-line">@r.DecisionNote</td></tr> }
+                                                @if (r.Status == RentalRequestStatus.Approved)
+                                                {
+                                                    <tr><td>Avgift</td><td>@(r.Fee is { } f ? $"{f:N0} kr" : "–")</td></tr>
+                                                    <tr>
+                                                        <td>Betald</td>
+                                                        <td>
+                                                            @if (r.PaidOn is { } paid)
+                                                            {
+                                                                <MudChip T="string" Size="Size.Small" Color="Color.Success">Betald @paid.ToString("yyyy-MM-dd")</MudChip>
+                                                                <MudButton Size="Size.Small" Disabled="busy" OnClick="() => SetPaidAsync(r.Id, null)">Ångra</MudButton>
+                                                            }
+                                                            else
+                                                            {
+                                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Obetald</MudChip>
+                                                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="busy" OnClick="() => SetPaidAsync(r.Id, ArrivalText.Today())">Markera som betald</MudButton>
+                                                            }
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </MudSimpleTable>
+                                    }
+                                </MudItem>
+                            </MudGrid>
+                        </ChildContent>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="Uthyrningsuppdrag">
+        <MudText Typo="Typo.body2" Class="mb-3" Style="max-width: 52rem">
+            Veckor som ägare har lagt ut för uthyrning under Mina sidor. De visas på sidan Hyr en vecka tills de hyrs ut eller ägaren tar
+            tillbaka dem. Föreningens egna veckor (kategori 22) visas alltid och behöver inget uppdrag.
+        </MudText>
+        @if (offers is null)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (offers.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">Inga ägare har lagt ut veckor för uthyrning.</MudAlert>
+        }
+        else
+        {
+            <MudTable T="RentalOfferRow" Items="offers" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Vecka</MudTh><MudTh>Stuga</MudTh><MudTh>Utlagd av</MudTh><MudTh>Meddelande</MudTh><MudTh>Status</MudTh><MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Vecka">Vecka @context.WeekNumber, @context.Offer.Year<div class="mud-text-secondary" style="font-size:.85rem">@RentalText.Dates(context.Offer.Year, context.WeekNumber)</div></MudTd>
+                    <MudTd DataLabel="Stuga">@context.House</MudTd>
+                    <MudTd DataLabel="Utlagd av">
+                        @if (context.Offer.OfferedByMemberId is int mid)
+                        {
+                            <MudLink Href="@($"admin/medlemmar/{mid}")" Typo="Typo.body2">@context.Offer.OfferedBy</MudLink>
+                        }
+                        else { @context.Offer.OfferedBy }
+                        <div class="mud-text-secondary" style="font-size:.85rem">@ArrivalText.Stockholm(context.Offer.CreatedAtUtc)</div>
+                    </MudTd>
+                    <MudTd DataLabel="Meddelande">@context.Offer.Note</MudTd>
+                    <MudTd DataLabel="Status">
+                        @if (context.Offer.Status == RentalOfferStatus.Rented)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Uthyrd</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info">Utlagd</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        @if (context.Offer.Status == RentalOfferStatus.Open)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="busy" OnClick="() => WithdrawAsync(context.Offer.Id)">Ta bort</MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed class DecisionModel
+    {
+        public HashSet<int> Weeks { get; } = [];
+        public decimal? Fee { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private List<RentalRequestRow>? rows;
+    private List<RentalOfferRow>? offers;
+    private readonly Dictionary<int, DecisionModel> decisions = [];
+    private SettingsValues settings = new();
+    private bool showClosed;
+    private bool busy;
+    private int pendingCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        settings = await Settings.GetAsync();
+        Inbox.Changed += OnInboxChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        rows = await RentalService.ListAsync(db, showClosed);
+        offers = await RentalService.ListOffersAsync(db, ArrivalText.Today());
+        pendingCount = await RentalService.CountPendingAsync(db);
+    }
+
+    /// <summary>The form for a pending request: weeks without conflicts ticked, the fee from the settings.</summary>
+    private DecisionModel Decision(RentalRequestRow row)
+    {
+        if (decisions.TryGetValue(row.Request.Id, out var d)) return d;
+        d = new DecisionModel();
+        foreach (var w in row.Weeks.Where(w => w.Week.Status == RentalWeekStatus.Pending && w.Conflict is null)) d.Weeks.Add(w.Week.Id);
+        d.Fee = d.Weeks.Count * settings.RentalWeekPrice;
+        decisions[row.Request.Id] = d;
+        return d;
+    }
+
+    private void SetWeek(DecisionModel d, int weekId, bool on)
+    {
+        var before = d.Weeks.Count * settings.RentalWeekPrice;
+        if (on) d.Weeks.Add(weekId); else d.Weeks.Remove(weekId);
+        // Keep the suggested fee in step until someone has typed their own.
+        if (d.Fee == before) d.Fee = d.Weeks.Count * settings.RentalWeekPrice;
+    }
+
+    private async Task ToggleClosed(bool value)
+    {
+        showClosed = value;
+        rows = null;
+        await LoadAsync();
+    }
+
+    private async Task<string> MeAsync() => (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "Administratör";
+
+    private async Task ApproveAsync(RentalRequestRow row, DecisionModel d)
+    {
+        busy = true;
+        try
+        {
+            var errors = await Workflow.ApproveAsync(row.Request.Id, d.Weeks, d.Fee, d.Note, await MeAsync(), Nav.BaseUri);
+            if (errors.Count > 0) { foreach (var e in errors) Snackbar.Add(e, Severity.Error); return; }
+            decisions.Remove(row.Request.Id);
+            Snackbar.Add($"Ärende {row.Request.Id} är godkänt och {row.Request.FirstName} har fått besked.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeclineAsync(RentalRequestRow row, DecisionModel d)
+    {
+        busy = true;
+        try
+        {
+            var errors = await Workflow.DeclineAsync(row.Request.Id, d.Note, await MeAsync(), Nav.BaseUri);
+            if (errors.Count > 0) { foreach (var e in errors) Snackbar.Add(e, Severity.Error); return; }
+            decisions.Remove(row.Request.Id);
+            Snackbar.Add($"Ärende {row.Request.Id} är avböjt och {row.Request.FirstName} har fått besked.", Severity.Info);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SetPaidAsync(int requestId, DateOnly? paidOn)
+    {
+        busy = true;
+        try
+        {
+            await using (var db = await Data.OpenAsync()) await RentalService.SetPaidAsync(db, requestId, paidOn);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task WithdrawAsync(int offerId)
+    {
+        busy = true;
+        try
+        {
+            await using (var db = await Data.OpenAsync()) await RentalService.WithdrawOfferAsync(db, offerId);
+            Snackbar.Add("Veckan är borttagen från uthyrningen.", Severity.Info);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private void OnInboxChanged() => _ = InvokeAsync(async () =>
+    {
+        if (busy) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Inbox.Changed -= OnInboxChanged;
+}

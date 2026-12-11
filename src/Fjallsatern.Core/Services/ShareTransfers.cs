@@ -159,6 +159,7 @@ public static partial class ShareTransfers
             await db.SaveChangesAsync(ct);
         }
         buyer.Status = MemberStatus.Active;
+        buyer.IsTemporary = false; // a renter who buys a share is a real member now
 
         var date = req.TransferredOn!.Value;
         var priceText = Clean(req.PriceText);
