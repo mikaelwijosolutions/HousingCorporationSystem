@@ -108,6 +108,24 @@ for the subdomain, HTTPS, MySQL, secrets, the GitHub Actions deploy and BankID s
 
 The CSV files contain personal data. Delete them after the import and never commit them.
 
+### Bringing in later changes from Access
+
+The old Access system stays in use for a while. **Administration > Import från Access** (Systemadmin only) takes an
+updated `.accdb`, reads it with the pure managed `JetDatabaseReader` (no Access driver needed on the web host), and lists
+every difference: new, changed and removed members, ownership rows, shares and their weeks, weeks, fee years and other
+contacts. Nothing changes until each one is approved, one at a time or the ticked ones together.
+
+* Keys: members by Ägarid (a changed Ägarid is matched by personnummer), shares by Andelsid, ownership rows by share +
+  Ägarid, weeks by number, fee years by year, other contacts by their id.
+* Personnummer and bank account are compared decrypted in memory and are never shown or logged, only named as changed.
+* A baseline of keyed hashes (no values) records what Access held when a record was last decided on. Records Access
+  hasn't changed since are not shown again, so edits made in the app are kept. When both changed, the change is marked
+  **Konflikt**. On the first run there is no baseline: every difference is shown, and fields the member change log shows
+  were edited in the app are marked as conflicts.
+* Members gone from Access become former members; shares are never deleted; ownership rows with invoices are not deleted.
+* Every decision is logged on the page, member changes also in the member change log and ownership changes in the share log.
+  The uploaded file is written to `App_Data/import` only while it is read, then deleted.
+
 ## Known decisions and limits
 
 * MySQL access uses Oracle's `MySql.EntityFrameworkCore` 10, because Pomelo has no EF Core 10 release.

@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <!-- Pure managed .accdb reader for the Access comparison (simply.com has no Access database engine). -->
+    <PackageReference Include="JetDatabaseReader" Version="3.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageReference Include="MySql.EntityFrameworkCore" Version="10.0.12" />
