@@ -10,6 +10,8 @@ public interface IFieldProtector
     string? Decrypt(string? cipher);
     /// <summary>Keyed hash of a personnummer, independent of format (with or without century and dash).</summary>
     string? PersonalNumberLookup(string? personalNumber);
+    /// <summary>Keyed hash (HMAC-SHA256, hex) of any text, for comparing values without storing them.</summary>
+    string KeyedHash(string value);
 }
 
 public sealed class FieldProtectorOptions
@@ -70,6 +72,12 @@ public sealed class AesGcmFieldProtector : IFieldProtector
         var normalised = PersonalNumber.Normalise(personalNumber);
         if (normalised is null) return null;
         return Convert.ToHexString(HMACSHA256.HashData(_lookupKey, Encoding.ASCII.GetBytes(normalised)));
+    }
+
+    public string KeyedHash(string value)
+    {
+        // Prefixed so a hash can never equal a personnummer lookup of the same text.
+        return Convert.ToHexString(HMACSHA256.HashData(_lookupKey, Encoding.UTF8.GetBytes("hash:" + value)));
     }
 }
 

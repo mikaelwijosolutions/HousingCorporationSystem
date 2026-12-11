@@ -41,6 +41,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AppFile> AppFiles => Set<AppFile>();
     public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
     public DbSet<MemberChangeRequest> MemberChangeRequests => Set<MemberChangeRequest>();
+    public DbSet<AccessImportBaseline> AccessImportBaselines => Set<AccessImportBaseline>();
+    public DbSet<AccessImportDecision> AccessImportDecisions => Set<AccessImportDecision>();
 
     private bool IsMySql => Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
 
@@ -327,6 +329,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Field).HasMaxLength(60);
             e.Property(x => x.OldValue).HasMaxLength(300);
             e.Property(x => x.NewValue).HasMaxLength(300);
+            e.Property(x => x.Actor).HasMaxLength(256);
+            e.HasQueryFilter(x => ScopeIsStaff);
+        });
+
+        b.Entity<AccessImportBaseline>(e =>
+        {
+            // Hashes only, no personal data; staff only (the Access import page is Systemadmin-only).
+            e.ToTable("AccessImportBaselines");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Key).HasMaxLength(100);
+            if (IsMySql) e.Property(x => x.Key).UseCollation("utf8mb4_bin");
+            e.Property(x => x.Hash).HasMaxLength(64);
+            e.HasIndex(x => new { x.Kind, x.Key }).IsUnique();
+            e.HasQueryFilter(x => ScopeIsStaff);
+        });
+
+        b.Entity<AccessImportDecision>(e =>
+        {
+            e.ToTable("AccessImportDecisions");
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Key).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Details).HasMaxLength(2000);
+            e.Property(x => x.FileName).HasMaxLength(260);
             e.Property(x => x.Actor).HasMaxLength(256);
             e.HasQueryFilter(x => ScopeIsStaff);
         });

@@ -52,6 +52,9 @@
         <AuthorizeView Policy="@Policies.Integrate" Context="integrate">
             <MudNavLink Href="admin/integrationer" Icon="@Icons.Material.Outlined.Hub">Integrationer</MudNavLink>
         </AuthorizeView>
+        <AuthorizeView Policy="@Policies.SystemAdmin" Context="sysadmin">
+            <MudNavLink Href="admin/access-import" Icon="@Icons.Material.Outlined.CompareArrows">Import från Access</MudNavLink>
+        </AuthorizeView>
         <AuthorizeView Policy="@Policies.Users" Context="users">
             <MudNavLink Href="admin/anvandare" Icon="@Icons.Material.Outlined.ManageAccounts">Användare</MudNavLink>
         </AuthorizeView>
