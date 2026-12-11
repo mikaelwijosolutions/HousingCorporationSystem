@@ -19,10 +19,28 @@ public sealed record ArrivalRow(int ShareWeekId, int ShareId, string SearchCode,
 public sealed record OccupancyRow(int ShareWeekId, int ShareId, string SearchCode, int House, int WeekNumber,
                                   List<ArrivalOwner> Owners);
 
-/// <summary>A week the signed-in member owns, at its next occurrence.</summary>
+/// <summary>How a week on Mina sidor relates to renting.</summary>
+public enum WeekRental
+{
+    /// <summary>The member's own week, used as usual.</summary>
+    None = 0,
+    /// <summary>Own week, put out for rental (uthyrningsuppdrag), not rented yet.</summary>
+    OfferedOut = 1,
+    /// <summary>Own week that the association has rented out this year: the renter sends the arrival notice.</summary>
+    RentedOut = 2,
+    /// <summary>A week the member rents from the association.</summary>
+    Rented = 3,
+}
+
+/// <summary>A week the signed-in member owns (at its next occurrence) or rents.</summary>
 public sealed record MyWeek(int ShareWeekId, int House, int WeekNumber, int Year, DateOnly Start, DateOnly End,
                             ArrivalStatus Status, string? Note, DateTime? UpdatedAtUtc, string? UpdatedBy,
-                            ArrivalNotice? Notice = null, CheckOutReport? CheckOut = null);
+                            ArrivalNotice? Notice = null, CheckOutReport? CheckOut = null,
+                            WeekRental Rental = WeekRental.None, int? OfferId = null)
+{
+    /// <summary>Whether the member sends the arrival notice and check-out for this week.</summary>
+    public bool IsMine => Rental != WeekRental.RentedOut;
+}
 
 /// <summary>One answer in the administrators' arrival inbox.</summary>
 public sealed record InboxRow(ArrivalNotice Notice, int House, int WeekNumber, string SearchCode);
@@ -119,7 +137,8 @@ public class ArrivalService
     public Task<List<MyWeek>> GetMyWeeksAsync(AppDbContext db, DateOnly today, CancellationToken ct = default)
     {
         var (thisYear, thisWeek) = WeekOf(today);
-        return GetMyOccurrencesAsync(db, w => NextYearFor(w, thisYear, thisWeek) is { } y ? [y] : [], ct);
+        return GetMyOccurrencesAsync(db, w => NextYearFor(w, thisYear, thisWeek) is { } y ? [y] : [],
+                                     (y, w) => DatesOf(y, w).End >= today, ct);
     }
 
     /// <summary>How long after a week has ended its guests can still check out.</summary>
@@ -132,7 +151,8 @@ public class ArrivalService
     {
         var (thisYear, _) = WeekOf(today);
         var weeks = await GetMyOccurrencesAsync(db, w =>
-            new[] { thisYear - 1, thisYear }.Where(y => w <= WeeksIn(y) && CanCheckOut(y, w, today)), ct);
+            new[] { thisYear - 1, thisYear }.Where(y => w <= WeeksIn(y) && CanCheckOut(y, w, today)),
+            (y, w) => CanCheckOut(y, w, today), ct);
         return weeks.OrderByDescending(w => w.Start).ThenBy(w => w.House).ToList();
     }
 
@@ -142,10 +162,12 @@ public class ArrivalService
         return start.AddDays(-1) <= today && today <= end.AddDays(CheckOutDaysAfter);
     }
 
+    /// <param name="yearsFor">The years of an owned week number to show.</param>
+    /// <param name="showRented">Whether a rented week (year, week number) is shown.</param>
     private static async Task<List<MyWeek>> GetMyOccurrencesAsync(AppDbContext db, Func<int, IEnumerable<int>> yearsFor,
-                                                                  CancellationToken ct)
+                                                                  Func<int, int, bool> showRented, CancellationToken ct)
     {
-        if (db.Scope.MemberId is null) return [];
+        if (db.Scope.MemberId is not int memberId) return [];
 
         var shareWeeks = await db.Ownerships.AsNoTracking()
             .Where(o => o.Category != OwnerCategory.Excluded && o.ShareId != null)
@@ -156,8 +178,17 @@ public class ArrivalService
 
         var occurrences = shareWeeks
             .Where(w => w.WeekNumber is >= 1 and <= 53)
-            .SelectMany(w => yearsFor(w.WeekNumber).Select(y => new { w, Year = y }))
+            .SelectMany(w => yearsFor(w.WeekNumber).Select(y => new { w, Year = y, Rented = false }))
             .ToList();
+
+        // Weeks the member rents from the association (the filter only returns their own bookings).
+        var rented = await db.RentalRequestWeeks.AsNoTracking()
+            .Where(r => r.Status == RentalWeekStatus.Approved)
+            .Select(r => new { r.ShareWeekId, r.ShareId, r.ShareWeek!.House, r.ShareWeek.WeekNumber, r.Year })
+            .ToListAsync(ct);
+        foreach (var r in rented.Where(r => showRented(r.Year, r.WeekNumber)))
+            if (!occurrences.Any(o => o.w.Id == r.ShareWeekId && o.Year == r.Year))
+                occurrences.Add(new { w = new { Id = r.ShareWeekId, r.ShareId, r.House, r.WeekNumber }, r.Year, Rented = true });
 
         var ids = occurrences.Select(x => x.w.Id).Distinct().ToList();
         var years = occurrences.Select(x => x.Year).Distinct().ToList();
@@ -167,15 +198,33 @@ public class ArrivalService
         var checkOuts = await db.CheckOutReports.AsNoTracking()
             .Where(c => ids.Contains(c.ShareWeekId) && years.Contains(c.Year))
             .ToListAsync(ct);
+        // The owner's own offers, and whether someone else has rented the week: only ids, past the renter filter.
+        var offers = await db.RentalOffers.AsNoTracking()
+            .Where(o => ids.Contains(o.ShareWeekId) && years.Contains(o.Year) && o.Status != RentalOfferStatus.Withdrawn)
+            .Select(o => new { o.Id, o.ShareWeekId, o.Year, o.Status })
+            .ToListAsync(ct);
+        var rentedOut = (await db.RentalRequestWeeks.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => ids.Contains(r.ShareWeekId) && years.Contains(r.Year) && r.Status == RentalWeekStatus.Approved
+                        && r.MemberId != memberId)
+            .Select(r => new { r.ShareWeekId, r.Year })
+            .ToListAsync(ct)).ToHashSet();
 
         return occurrences
             .Select(x =>
             {
-                var n = notices.FirstOrDefault(n => n.ShareWeekId == x.w.Id && n.Year == x.Year);
-                var c = checkOuts.FirstOrDefault(c => c.ShareWeekId == x.w.Id && c.Year == x.Year);
+                var rentedByOther = rentedOut.Contains(new { ShareWeekId = x.w.Id, x.Year });
+                var offer = offers.FirstOrDefault(o => o.ShareWeekId == x.w.Id && o.Year == x.Year);
+                var rental = x.Rented ? WeekRental.Rented
+                    : rentedByOther ? WeekRental.RentedOut
+                    : offer?.Status == RentalOfferStatus.Open ? WeekRental.OfferedOut
+                    : WeekRental.None;
+                // The owner of a rented-out week does not see the renter's arrival details.
+                var n = rental == WeekRental.RentedOut ? null : notices.FirstOrDefault(n => n.ShareWeekId == x.w.Id && n.Year == x.Year);
+                var c = rental == WeekRental.RentedOut ? null : checkOuts.FirstOrDefault(c => c.ShareWeekId == x.w.Id && c.Year == x.Year);
                 var (start, end) = DatesOf(x.Year, x.w.WeekNumber);
                 return new MyWeek(x.w.Id, x.w.House, x.w.WeekNumber, x.Year, start, end,
-                    n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy, n, c);
+                    n?.Status ?? ArrivalStatus.NotAnswered, n?.Note, n?.UpdatedAtUtc, n?.UpdatedBy, n, c,
+                    rental, offer?.Status == RentalOfferStatus.Open ? offer.Id : null);
             })
             .OrderBy(w => w.Start).ThenBy(w => w.House)
             .ToList();
@@ -287,8 +336,14 @@ public class ArrivalService
         if (db.Scope.IsStaff) return (shareWeek, null);
 
         var memberId = db.Scope.MemberId ?? throw new UnauthorizedAccessException("Inte inloggad som medlem.");
+        // A renter acts for the week they rent that year (the filter only returns their own bookings).
+        if (await db.RentalRequestWeeks.AnyAsync(r => r.ShareWeekId == shareWeekId && r.Year == year
+                                                      && r.Status == RentalWeekStatus.Approved, ct))
+            return (shareWeek, memberId);
         var owns = await db.Ownerships.AnyAsync(o => o.ShareId == shareWeek.ShareId && o.Category != OwnerCategory.Excluded, ct);
         if (!owns) throw new UnauthorizedAccessException("Du äger inte den här veckan.");
+        if (await RentalService.IsRentedAsync(db, shareWeekId, year, ct))
+            throw new InvalidOperationException("Veckan är uthyrd via föreningen det året. Den som hyr gör ankomstanmälan.");
         return (shareWeek, memberId);
     }
 

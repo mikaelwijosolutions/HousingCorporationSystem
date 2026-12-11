@@ -35,6 +35,7 @@
         <TemplateColumn Title="" Sortable="false">
             <CellTemplate>
                 @if (context.Item.Former) { <MudChip T="string" Size="Size.Small">Tidigare</MudChip> }
+                @if (context.Item.Temporary) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Tillfällig</MudChip> }
                 @if (context.Item.Board) { <MudChip T="string" Size="Size.Small" Color="Color.Info">Styrelsen</MudChip> }
                 @if (context.Item.NeedsReview) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">Granska</MudChip> }
             </CellTemplate>
@@ -49,7 +50,7 @@
 </MudDataGrid>
 
 @code {
-    private sealed record Row(int Id, string Code, string Name, string? PersonalNumber, string? PostalAddress, int Shares, bool Former, bool Board, bool NeedsReview);
+    private sealed record Row(int Id, string Code, string Name, string? PersonalNumber, string? PostalAddress, int Shares, bool Former, bool Board, bool NeedsReview, bool Temporary);
 
     private List<Row>? rows;
     private string? search;
@@ -76,13 +77,13 @@
             .Select(m => new
             {
                 m.Id, m.MemberCode, Name = (m.LastName + " " + m.FirstName).Trim(), m.PersonalNumberEncrypted, m.PostalAddress,
-                Shares = m.Ownerships.Count, Former = m.Status == MemberStatus.Former, m.IsBoardMember,
+                Shares = m.Ownerships.Count, Former = m.Status == MemberStatus.Former, m.IsBoardMember, m.IsTemporary,
                 NeedsReview = m.Ownerships.Any(o => o.NeedsReview),
             })
             .ToListAsync();
         // Systemadmin and Administratör see personnummer in the list (Mikael, 2026-12-10); logged for audit.
         rows = list.Select(m => new Row(m.Id, m.MemberCode, m.Name, Protector.DecryptForDisplay(m.PersonalNumberEncrypted),
-                                        m.PostalAddress, m.Shares, m.Former, m.IsBoardMember, m.NeedsReview)).ToList();
+                                        m.PostalAddress, m.Shares, m.Former, m.IsBoardMember, m.NeedsReview, m.IsTemporary)).ToList();
         Logger.LogInformation("Audit: {User} viewed the member list with personnummer",
                               (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name);
     }

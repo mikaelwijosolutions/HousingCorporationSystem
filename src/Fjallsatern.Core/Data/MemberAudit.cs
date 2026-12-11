@@ -26,6 +26,7 @@ internal sealed class MemberAudit
         [nameof(Member.BankAccountEncrypted)] = "Konto",
         [nameof(Member.IsBoardMember)] = "Sitter i styrelsen",
         [nameof(Member.Status)] = "Status",
+        [nameof(Member.IsTemporary)] = "Tillfällig medlem",
         [nameof(Member.SpirisCustomerId)] = "Kund-ID i Spiris",
         [nameof(Member.SpirisCustomerNumber)] = "Kundnummer i Spiris",
     };

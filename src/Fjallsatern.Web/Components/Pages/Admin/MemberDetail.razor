@@ -25,6 +25,7 @@ else
         <MudText Typo="Typo.h4">@member.FullName</MudText>
         <MudChip T="string">@member.MemberCode</MudChip>
         @if (member.Status == MemberStatus.Former) { <MudChip T="string">Tidigare medlem</MudChip> }
+        @if (member.IsTemporary) { <MudTooltip Text="Skapad från en intresseanmälan om att hyra en vecka; äger inga andelar"><MudChip T="string" Href="admin/uthyrning">Tillfällig medlem</MudChip></MudTooltip> }
     </MudStack>
 
     <MudGrid>

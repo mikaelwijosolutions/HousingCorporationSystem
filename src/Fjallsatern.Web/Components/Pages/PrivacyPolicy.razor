@@ -1,0 +1,69 @@
+@page "/integritetspolicy"
+@inject SystemSettings Settings
+
+<PageTitle>Integritetspolicy</PageTitle>
+
+<div class="fs-policy">
+    <MudText Typo="Typo.h4" GutterBottom="true">Integritetspolicy</MudText>
+    <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">Version @RentalService.GdprVersion</MudText>
+
+    <p>
+        Här beskriver vi hur @site.AssociationName@(site.OrganisationNumber is { Length: > 0 } org ? $" (org.nr {org})" : "")
+        behandlar personuppgifter om medlemmar, andelsägare och dem som hyr en vecka hos oss, enligt dataskyddsförordningen (GDPR).
+    </p>
+
+    <h2>Personuppgiftsansvarig</h2>
+    <p>
+        @site.AssociationName är personuppgiftsansvarig.
+        Kontakt: <MudLink Href="@($"mailto:{site.ContactEmail}")">@site.ContactEmail</MudLink>@(site.Phone is { Length: > 0 } p ? $", telefon {p}" : "")@(site.StreetAddress is { Length: > 0 } a ? $", {a}" : "")@(site.PostalAddress is { Length: > 0 } pa ? $", {pa}" : "").
+    </p>
+
+    <h2>Vilka uppgifter vi behandlar</h2>
+    <ul>
+        <li>Namn, personnummer, adress, e-postadress och telefonnummer.</li>
+        <li>Vilka andelar och veckor du äger, hyr eller har anmält intresse för, och dina ärenden hos oss.</li>
+        <li>Ankomstanmälningar och utcheckningar: vem som bor i stugan, antal personer, registreringsnummer, husdjur och beställningar.</li>
+        <li>Avgifter och betalningar.</li>
+        <li>Uppgifter om din inloggning, t.ex. när du loggade in.</li>
+    </ul>
+
+    <h2>Varför vi behandlar uppgifterna och med vilket stöd</h2>
+    <ul>
+        <li><b>Avtal:</b> för att handlägga din intresseanmälan, hyra ut veckan, ta betalt och ge dig tillgång till stugan och Mina sidor.</li>
+        <li><b>Rättslig förpliktelse:</b> för bokföring och för de register och uppgifter som en bostadsrättsförening måste föra och lämna.</li>
+        <li><b>Berättigat intresse:</b> för att kunna kontakta dig om din vistelse och sköta stugbyn och dess säkerhet.</li>
+    </ul>
+    <p>Personnumret används för att säkert kunna identifiera dig, t.ex. vid inloggning med BankID, och för att se om du redan finns i vårt register. Det lagras krypterat.</p>
+
+    <h2>Hur länge vi sparar uppgifterna</h2>
+    <p>
+        Uppgifter om en intresseanmälan som inte leder till uthyrning raderas senast två år efter beskedet. Uppgifter om en
+        genomförd uthyrning sparas så länge det behövs för uthyrningen och därefter så länge bokföringslagen kräver (sju år).
+        Uppgifter om medlemmar och andelsägare sparas så länge medlemskapet består och därefter så länge lagen kräver.
+    </p>
+
+    <h2>Vem som får ta del av uppgifterna</h2>
+    <p>
+        Styrelsen och de som administrerar föreningens uthyrning och register. Vi anlitar leverantörer för drift av systemet,
+        e-post och bokföring, som behandlar uppgifterna för vår räkning enligt avtal. Vi säljer aldrig uppgifter och lämnar
+        bara ut dem när lagen kräver det.
+    </p>
+
+    <h2>Dina rättigheter</h2>
+    <p>
+        Du har rätt att få veta vilka uppgifter vi har om dig, att få felaktiga uppgifter rättade, att få uppgifter raderade
+        när de inte längre behövs, att begränsa behandlingen och att invända mot behandling som grundar sig på berättigat intresse.
+        Kontakta oss på adressen ovan. Är du missnöjd med hur vi behandlar dina uppgifter kan du klaga hos
+        Integritetsskyddsmyndigheten (IMY), <MudLink Href="https://www.imy.se" Target="_blank">www.imy.se</MudLink>.
+    </p>
+</div>
+
+@code {
+    private SettingsValues site = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        site = Settings.Current;
+        try { site = await Settings.GetAsync(); } catch (Exception) { }
+    }
+}
