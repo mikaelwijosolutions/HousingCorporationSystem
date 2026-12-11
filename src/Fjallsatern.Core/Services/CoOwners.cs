@@ -95,6 +95,7 @@ public static class CoOwners
         }
 
         member.Status = MemberStatus.Active;
+        member.IsTemporary = false;
         db.Ownerships.Add(new Ownership
         {
             Member = member,

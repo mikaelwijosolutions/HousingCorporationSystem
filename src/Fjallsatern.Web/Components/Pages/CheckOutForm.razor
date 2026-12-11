@@ -135,7 +135,7 @@ else
         // Member-scoped context: only the signed-in member's own weeks and reports.
         await using var db = await Data.OpenOwnAsync();
         member ??= await db.Members.AsNoTracking().SingleOrDefaultAsync();
-        weeks = await Arrivals.GetMyCheckOutWeeksAsync(db, ArrivalText.Today());
+        weeks = (await Arrivals.GetMyCheckOutWeeksAsync(db, ArrivalText.Today())).Where(w => w.IsMine).ToList();
     }
 
     private void SelectWeek(string key)

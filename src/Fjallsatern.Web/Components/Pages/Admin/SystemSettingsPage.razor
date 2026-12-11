@@ -85,11 +85,22 @@ else
         </MudItem>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-5">
+                <MudText Typo="Typo.h6" GutterBottom="true">Uthyrning</MudText>
+                <MudNumericField @bind-Value="model.RentalWeekPrice" Label="Hyra per vecka (kr)" Min="0" Max="1000000" Class="mb-3"
+                                 HelperText="Föreslås när en uthyrning godkänns; kan ändras i varje ärende" />
+                <MudTextField @bind-Value="model.RentalPaymentInfo" Label="Betalningsuppgifter" Lines="3" MaxLength="1000" Class="mb-3"
+                              HelperText="Skickas med e-posten när en uthyrning godkänns, t.ex. ”Betala till bankgiro 123-4567 senast 30 dagar före ankomst. Ange ärendenumret.”" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5">
                 <MudText Typo="Typo.h6" GutterBottom="true">E-post</MudText>
                 <MudTextField @bind-Value="model.ArrivalEmail" Label="Ankomstanmälningar skickas till" Class="mb-3"
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post, de syns ändå i inkorgen." />
                 <MudTextField @bind-Value="model.CheckOutEmail" Label="Utcheckningar skickas till" Class="mb-3"
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post." />
+                <MudTextField @bind-Value="model.RentalEmail" Label="Intresseanmälningar (uthyrning) skickas till" Class="mb-3"
+                              HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post, de syns ändå under Uthyrning." />
                 @if (!Mail.IsConfigured)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true">E-post är inte inställd på servern än, så inget skickas förrän den är det.</MudAlert>
@@ -114,6 +125,9 @@ else
         public int FirewoodCartonPrice { get; set; }
         public string? ArrivalEmail { get; set; }
         public string? CheckOutEmail { get; set; }
+        public string? RentalEmail { get; set; }
+        public int RentalWeekPrice { get; set; }
+        public string? RentalPaymentInfo { get; set; }
         public string ContactEmail { get; set; } = "";
         public string AssociationName { get; set; } = "";
         public string ShortName { get; set; } = "";
@@ -149,6 +163,7 @@ else
         {
             LinenSetPrice = s.LinenSetPrice, FirewoodCartonPrice = s.FirewoodCartonPrice,
             ArrivalEmail = s.ArrivalEmail, CheckOutEmail = s.CheckOutEmail, ContactEmail = s.ContactEmail,
+            RentalEmail = s.RentalEmail, RentalWeekPrice = s.RentalWeekPrice, RentalPaymentInfo = s.RentalPaymentInfo,
             AssociationName = s.AssociationName, ShortName = s.ShortName, Place = s.Place,
             StreetAddress = s.StreetAddress, PostalAddress = s.PostalAddress, Phone = s.Phone,
             OrganisationNumber = s.OrganisationNumber, Website = s.Website,
@@ -212,6 +227,7 @@ else
             {
                 LinenSetPrice = model.LinenSetPrice, FirewoodCartonPrice = model.FirewoodCartonPrice,
                 ArrivalEmail = model.ArrivalEmail, CheckOutEmail = model.CheckOutEmail, ContactEmail = model.ContactEmail,
+                RentalEmail = model.RentalEmail, RentalWeekPrice = model.RentalWeekPrice, RentalPaymentInfo = model.RentalPaymentInfo,
                 AssociationName = model.AssociationName, ShortName = model.ShortName, Place = model.Place,
                 StreetAddress = model.StreetAddress, PostalAddress = model.PostalAddress, Phone = model.Phone,
                 OrganisationNumber = model.OrganisationNumber, Website = model.Website,

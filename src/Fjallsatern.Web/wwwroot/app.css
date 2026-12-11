@@ -542,3 +542,23 @@ img.fs-logo {
     .fs-sort:hover {
         text-decoration: underline;
     }
+
+/* Hyr en vecka: one row per week with the cabins as chips */
+.fs-rent-week {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.fs-rent-week:last-child { border-bottom: none; }
+.fs-rent-week-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    margin-bottom: 0.35rem;
+}
+.mud-paper.mud-elevation-0.fs-gdpr {
+    background: var(--mud-palette-background-gray);
+    border-radius: 8px;
+}
+.fs-policy h2 { font-size: 1.15rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
+.fs-policy p, .fs-policy li { max-width: 48rem; }

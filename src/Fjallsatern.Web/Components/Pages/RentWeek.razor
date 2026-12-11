@@ -1,0 +1,256 @@
+@page "/hyr-en-vecka"
+@inject RentalWorkflow Rentals
+@inject SystemSettings Settings
+@inject NavigationManager Nav
+@inject MemberData Data
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Hyr en vecka</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Hyr en vecka i @site.ShortName</MudText>
+<MudText Class="mb-6" Style="max-width: 48rem; color: var(--mud-palette-text-secondary)">
+    Här ser du de veckor som går att hyra: föreningens egna veckor och veckor som andelsägare har lämnat för uthyrning.
+    Välj en eller flera veckor och fyll i dina uppgifter. Vi går igenom anmälan och svarar via e-post. Du behöver inte
+    ha någon inloggning; den skapas åt dig så att du kan följa ärendet.
+</MudText>
+
+@if (done is { } outcome)
+{
+    <MudPaper Class="pa-6" Style="max-width: 48rem">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Large" />
+            <MudText Typo="Typo.h5">Tack! Vi har tagit emot din intresseanmälan.</MudText>
+        </MudStack>
+        <MudText Class="mb-3">Ditt ärendenummer är <b>@outcome.RequestId</b>. Vi skickar en bekräftelse och sedan besked till @sentTo.</MudText>
+        @if (outcome.PasswordLink is { } link)
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-3">
+                Vi har skapat en inloggning åt dig. <MudLink Href="@link">Välj ditt lösenord här</MudLink> för att kunna följa ärendet under Mina sidor.
+            </MudAlert>
+        }
+        <MudText Class="mb-4">
+            Godkänns uthyrningen hittar du veckan under <b>Mina sidor</b>, där du också gör ankomstanmälan innan du åker upp.
+            Du kan logga in med e-post och lösenord eller med BankID.
+        </MudText>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="Account/Login" StartIcon="@Icons.Material.Filled.Login">Logga in</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="StartOver">Anmäl intresse för fler veckor</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+else if (weeks is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="7">
+            <MudPaper Class="pa-5">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.h6">1. Välj veckor</MudText>
+                    <MudSpacer />
+                    <MudSelect T="string" @bind-Value="monthFilter" Label="Visa" Dense="true" Variant="Variant.Outlined" Style="min-width: 12rem">
+                        <MudSelectItem T="string" Value="@("")">Alla månader</MudSelectItem>
+                        @foreach (var m in Months)
+                        {
+                            <MudSelectItem T="string" Value="@m.Key">@m.Label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudStack>
+                @if (weeks.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info">Just nu finns inga lediga veckor att hyra. Titta gärna in igen senare.</MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">Klicka på en stuga för att välja den. Vistelsen är lördag till lördag.</MudText>
+                    @foreach (var group in Groups)
+                    {
+                        <div class="fs-rent-week">
+                            <div class="fs-rent-week-head">
+                                <b>Vecka @group.Week, @group.Year</b>
+                                <span class="mud-text-secondary">@RentalText.Dates(group.Year, group.Week)</span>
+                            </div>
+                            <div class="fs-chips">
+                                @foreach (var w in group.Items)
+                                {
+                                    var on = selected.Contains(w.Key);
+                                    <MudChip T="string" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                                             Icon="@(on ? Icons.Material.Filled.Check : Icons.Material.Outlined.Cabin)" OnClick="() => Toggle(w)">Stuga @w.House</MudChip>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="5">
+            <MudPaper Class="pa-5">
+                <MudText Typo="Typo.h6" GutterBottom="true">2. Dina uppgifter</MudText>
+                @if (selected.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Normal" Dense="true" Class="mb-3">Välj minst en vecka till vänster.</MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.subtitle2">Valda veckor</MudText>
+                    <ul class="mb-3">
+                        @foreach (var w in SelectedWeeks)
+                        {
+                            <li>
+                                Stuga @w.House, vecka @w.WeekNumber @w.Year <span class="mud-text-secondary">(@RentalText.Dates(w.Year, w.WeekNumber))</span>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Ta bort" OnClick="() => Toggle(w)" />
+                            </li>
+                        }
+                    </ul>
+                }
+                <MudForm @ref="form">
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.FirstName" Label="Förnamn" Required="true" RequiredError="Ange förnamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.LastName" Label="Efternamn" Required="true" RequiredError="Ange efternamn" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="model.PersonalNumber" Label="Personnummer" Required="true" RequiredError="Ange personnummer"
+                                                      Placeholder="ÅÅÅÅMMDD-NNNN" MaxLength="13" HelperText="Används för att hitta dig om du redan finns i vårt register" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="model.StreetAddress" Label="Gatuadress" Required="true" RequiredError="Ange adress" MaxLength="60" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="model.PostalAddress" Label="Postnummer och ort" Required="true" RequiredError="Ange postnummer och ort" MaxLength="60" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.Email" Label="E-post" Required="true" RequiredError="Ange e-post" MaxLength="100"
+                                                             InputType="InputType.Email" Validation="@(new Func<string?, string?>(ValidateEmail))" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.MobilePhone" Label="Mobilnummer" Required="true" RequiredError="Ange mobilnummer" MaxLength="30" InputType="InputType.Telephone" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="model.Phone" Label="Annat telefonnummer" MaxLength="30" InputType="InputType.Telephone" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudNumericField @bind-Value="model.Guests" Label="Antal personer" Min="1" Max="30" /></MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="model.Message" Label="Meddelande till föreningen" Lines="3" MaxLength="1000" /></MudItem>
+                    </MudGrid>
+
+                    <MudPaper Elevation="0" Class="pa-3 mt-4 mb-2 fs-gdpr">
+                        <MudText Typo="Typo.subtitle2" GutterBottom="true">Behandling av personuppgifter (GDPR)</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2">
+                            @site.AssociationName är personuppgiftsansvarig. Vi sparar uppgifterna ovan för att handlägga din intresseanmälan,
+                            skapa din inloggning, administrera uthyrningen och avgiften och kontakta dig om vistelsen. Uppgifterna lämnas inte ut
+                            till andra än dem som behöver dem för uthyrningen och bokföringen. Du har rätt att få veta vilka uppgifter vi har om dig
+                            och att få dem rättade eller raderade.
+                            <MudLink Href="integritetspolicy" Target="_blank" Typo="Typo.body2">Läs hela integritetspolicyn</MudLink>.
+                        </MudText>
+                        <MudCheckBox T="bool" @bind-Value="model.GdprAccepted" Color="Color.Primary"
+                                     Label="Jag har läst och godkänner hur föreningen behandlar mina personuppgifter" />
+                    </MudPaper>
+
+                    @foreach (var e in errors)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@e</MudAlert>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="mt-2"
+                               StartIcon="@Icons.Material.Filled.Send" Disabled="saving || selected.Count == 0 || !model.GdprAccepted"
+                               OnClick="SubmitAsync">Skicka intresseanmälan</MudButton>
+                </MudForm>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private sealed record WeekGroup(int Year, int Week, List<AvailableWeek> Items);
+
+    private SettingsValues site = new();
+    private List<AvailableWeek>? weeks;
+    private readonly HashSet<string> selected = [];
+    private string monthFilter = "";
+    private RentalApplication model = new();
+    private MudForm? form;
+    private bool saving;
+    private List<string> errors = [];
+    private RentalWorkflow.SubmitOutcome? done;
+    private string? sentTo;
+
+    private static readonly System.Globalization.CultureInfo Sv = System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
+
+    private IEnumerable<(string Key, string Label)> Months =>
+        (weeks ?? []).Select(w => (Key: $"{w.Start:yyyy-MM}", Label: $"{Sv.TextInfo.ToTitleCase(Sv.DateTimeFormat.GetMonthName(w.Start.Month))} {w.Start.Year}"))
+                     .Distinct();
+
+    private IEnumerable<WeekGroup> Groups =>
+        (weeks ?? []).Where(w => monthFilter == "" || $"{w.Start:yyyy-MM}" == monthFilter)
+                     .GroupBy(w => (w.Year, w.WeekNumber))
+                     .Select(g => new WeekGroup(g.Key.Year, g.Key.WeekNumber, g.OrderBy(w => w.House).ToList()));
+
+    private IEnumerable<AvailableWeek> SelectedWeeks => (weeks ?? []).Where(w => selected.Contains(w.Key));
+
+    protected override async Task OnInitializedAsync()
+    {
+        site = Settings.Current;
+        try { site = await Settings.GetAsync(); } catch (Exception) { }
+        weeks = await Rentals.AvailableAsync();
+
+        // Signed in already: fill in what the register has.
+        if ((await Auth.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+        {
+            await using var db = await Data.OpenOwnAsync();
+            if (await db.Members.AsNoTracking().SingleOrDefaultAsync() is { } m)
+            {
+                model.FirstName = m.FirstName;
+                model.LastName = m.LastName;
+                model.StreetAddress = m.StreetAddress;
+                model.PostalAddress = m.PostalAddress;
+                model.Email = m.Email;
+                model.MobilePhone = m.MobilePhone;
+                model.Phone = m.Phone;
+            }
+        }
+    }
+
+    private void Toggle(AvailableWeek w)
+    {
+        if (!selected.Remove(w.Key))
+        {
+            if (selected.Count >= RentalService.MaxWeeksPerRequest)
+            {
+                errors = [$"Du kan välja högst {RentalService.MaxWeeksPerRequest} veckor i samma anmälan."];
+                return;
+            }
+            selected.Add(w.Key);
+        }
+        errors = [];
+    }
+
+    private async Task SubmitAsync()
+    {
+        errors = [];
+        await form!.ValidateAsync();
+        if (!form.IsValid) return;
+        saving = true;
+        try
+        {
+            model.WeekKeys = selected.ToList();
+            var result = await Rentals.SubmitAsync(model, Nav.BaseUri);
+            if (!result.Succeeded)
+            {
+                errors = result.Errors.ToList();
+                // A week may have been taken meanwhile: show what is left.
+                weeks = await Rentals.AvailableAsync();
+                selected.IntersectWith(weeks.Select(w => w.Key));
+                return;
+            }
+            sentTo = model.Email;
+            done = result;
+        }
+        finally { saving = false; }
+    }
+
+    private async Task StartOver()
+    {
+        done = null;
+        selected.Clear();
+        var keep = model;
+        model = new RentalApplication
+        {
+            FirstName = keep.FirstName, LastName = keep.LastName, PersonalNumber = keep.PersonalNumber,
+            StreetAddress = keep.StreetAddress, PostalAddress = keep.PostalAddress, Email = keep.Email,
+            MobilePhone = keep.MobilePhone, Phone = keep.Phone,
+        };
+        weeks = await Rentals.AvailableAsync();
+    }
+
+    private static string? ValidateEmail(string? value) =>
+        string.IsNullOrWhiteSpace(value) || new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(value)
+            ? null : "Ogiltig e-postadress";
+}

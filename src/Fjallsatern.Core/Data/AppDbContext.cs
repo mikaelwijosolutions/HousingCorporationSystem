@@ -41,6 +41,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AppFile> AppFiles => Set<AppFile>();
     public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
     public DbSet<MemberChangeRequest> MemberChangeRequests => Set<MemberChangeRequest>();
+    public DbSet<RentalOffer> RentalOffers => Set<RentalOffer>();
+    public DbSet<RentalRequest> RentalRequests => Set<RentalRequest>();
+    public DbSet<RentalRequestWeek> RentalRequestWeeks => Set<RentalRequestWeek>();
     public DbSet<AccessImportBaseline> AccessImportBaselines => Set<AccessImportBaseline>();
     public DbSet<AccessImportDecision> AccessImportDecisions => Set<AccessImportDecision>();
 
@@ -254,10 +257,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(n => n.ContactPhone).HasMaxLength(30);
             e.Property(n => n.CarRegistration).HasMaxLength(40);
             e.Property(n => n.SeenBy).HasMaxLength(256);
-            // A member sees the answers for shares they own (co-owners share one answer per week).
+            // A member sees the answers for shares they own (co-owners share one answer per week), and a renter
+            // the answer for the week they rent that year.
             e.HasQueryFilter(n => ScopeIsStaff
                 || Set<Ownership>().Any(o => o.ShareId == n.ShareId && o.MemberId == ScopeMemberId
-                                             && o.Category != OwnerCategory.Excluded));
+                                             && o.Category != OwnerCategory.Excluded)
+                || Set<RentalRequestWeek>().Any(r => r.ShareWeekId == n.ShareWeekId && r.Year == n.Year
+                                                     && r.Status == RentalWeekStatus.Approved && r.MemberId == ScopeMemberId));
         });
 
         b.Entity<CheckOutReport>(e =>
@@ -273,10 +279,62 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(r => r.ContactEmail).HasMaxLength(100);
             e.Property(r => r.ContactPhone).HasMaxLength(30);
             e.Property(r => r.SubmittedBy).HasMaxLength(120);
-            // Same rule as arrival answers: a member sees reports for shares they own.
+            // Same rule as arrival answers: a member sees reports for shares they own, a renter for the rented week.
             e.HasQueryFilter(r => ScopeIsStaff
                 || Set<Ownership>().Any(o => o.ShareId == r.ShareId && o.MemberId == ScopeMemberId
-                                             && o.Category != OwnerCategory.Excluded));
+                                             && o.Category != OwnerCategory.Excluded)
+                || Set<RentalRequestWeek>().Any(b => b.ShareWeekId == r.ShareWeekId && b.Year == r.Year
+                                                     && b.Status == RentalWeekStatus.Approved && b.MemberId == ScopeMemberId));
+        });
+
+        b.Entity<RentalOffer>(e =>
+        {
+            e.ToTable("RentalOffers");
+            e.HasOne(o => o.ShareWeek).WithMany().HasForeignKey(o => o.ShareWeekId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Share>().WithMany().HasForeignKey(o => o.ShareId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Member>().WithMany().HasForeignKey(o => o.OfferedByMemberId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(o => new { o.ShareWeekId, o.Year, o.Status });
+            e.HasIndex(o => new { o.Status, o.Year });
+            e.Property(o => o.OfferedBy).HasMaxLength(130);
+            e.Property(o => o.Note).HasMaxLength(500);
+            // The owners of the share see its offers; the public page reads them through RentalService only.
+            e.HasQueryFilter(o => ScopeIsStaff
+                || Set<Ownership>().Any(w => w.ShareId == o.ShareId && w.MemberId == ScopeMemberId
+                                             && w.Category != OwnerCategory.Excluded));
+        });
+
+        b.Entity<RentalRequest>(e =>
+        {
+            e.ToTable("RentalRequests");
+            e.HasOne(r => r.Member).WithMany().HasForeignKey(r => r.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.Status, r.CreatedAtUtc });
+            e.HasIndex(r => r.MemberId);
+            e.Property(r => r.Remark).HasMaxLength(500);
+            e.Property(r => r.FirstName).HasMaxLength(60);
+            e.Property(r => r.LastName).HasMaxLength(60);
+            e.Property(r => r.StreetAddress).HasMaxLength(60);
+            e.Property(r => r.PostalAddress).HasMaxLength(60);
+            e.Property(r => r.Email).HasMaxLength(100);
+            e.Property(r => r.MobilePhone).HasMaxLength(30);
+            e.Property(r => r.Phone).HasMaxLength(30);
+            e.Property(r => r.Message).HasMaxLength(1000);
+            e.Property(r => r.GdprVersion).HasMaxLength(20);
+            e.Property(r => r.DecidedBy).HasMaxLength(256);
+            e.Property(r => r.DecisionNote).HasMaxLength(1000);
+            e.Property(r => r.Fee).HasPrecision(12, 2);
+            e.Ignore(r => r.FullName);
+            // The person sees their own requests; administrators see all.
+            e.HasQueryFilter(r => ScopeIsStaff || r.MemberId == ScopeMemberId);
+        });
+
+        b.Entity<RentalRequestWeek>(e =>
+        {
+            e.ToTable("RentalRequestWeeks");
+            e.HasOne(w => w.Request).WithMany(r => r.Weeks).HasForeignKey(w => w.RequestId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(w => w.ShareWeek).WithMany().HasForeignKey(w => w.ShareWeekId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(w => new { w.ShareWeekId, w.Year, w.Status });
+            e.HasIndex(w => new { w.MemberId, w.Status });
+            e.HasQueryFilter(w => ScopeIsStaff || w.MemberId == ScopeMemberId);
         });
 
         b.Entity<AppSetting>(e =>
