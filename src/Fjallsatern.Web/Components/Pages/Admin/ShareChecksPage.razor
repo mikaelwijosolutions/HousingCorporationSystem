@@ -1,0 +1,57 @@
+@page "/admin/andelskontroll"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+
+<PageTitle>Kontroll av andelar</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Kontroll av andelar</MudText>
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    Varje stuga är en bostadsrätt och varje andel (stuga + veckor) är en del av den (stadgarna § 2 och § 22).
+    Andelsprocenten är andelens veckopoäng delat med stugans poäng, så varje stuga ska summera till 100 %,
+    varje vecka ska höra till exakt en andel, och huvudägare och medägare behöver personnummer för KU55 och
+    bostadsrättsregistret.
+</MudText>
+
+@if (issues is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (issues.Count == 0)
+{
+    <MudAlert Severity="Severity.Success">Inga avvikelser hittades.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mb-2">@issues.Count avvikelser</MudText>
+    <MudExpansionPanels MultiExpansion="true">
+        @foreach (var g in issues.GroupBy(i => i.Kind).OrderBy(g => g.Key))
+        {
+            <MudExpansionPanel Text="@($"{ShareChecks.KindText(g.Key)} ({g.Count()})")" Expanded="@(g.Count() <= 20)">
+                <MudSimpleTable Dense="true">
+                    <tbody>
+                        @foreach (var i in g)
+                        {
+                            <tr>
+                                <td style="white-space:nowrap">@(i.House is int h ? $"Stuga {h}" : "")</td>
+                                <td style="white-space:nowrap">
+                                    @if (i.ShareId is int id) { <MudLink Href="@($"admin/andelar/{id}")">@i.SearchCode</MudLink> }
+                                </td>
+                                <td>@i.Text</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudExpansionPanel>
+        }
+    </MudExpansionPanels>
+}
+
+@code {
+    private List<ShareIssue>? issues;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Data.OpenAsync();
+        issues = await ShareChecks.RunAsync(db);
+    }
+}

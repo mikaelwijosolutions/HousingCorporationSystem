@@ -6,7 +6,10 @@ public class FeeYear
     public int Year { get; set; }
     public DateOnly DueDate { get; set; }
     public decimal PricePerWeek { get; set; }
-    /// <summary>Fv: the association's total value, used for the wealth report (share % x Fv).</summary>
+    /// <summary>
+    /// Fv from Access: förmögenhetsvärde PER CABIN for the old wealth report (share % of cabin x Fv). Kept for history only;
+    /// wealth tax was abolished in 2007 and the yearly statement of share values from the 2009 assessment.
+    /// </summary>
     public decimal WealthBase { get; set; }
     public decimal ReminderFee1 { get; set; }
     public decimal ReminderFee2 { get; set; }

@@ -26,7 +26,8 @@
 </MudStack>
 
 <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
-    @Filtered.Count() andelar · summa andelsprocent @Filtered.Sum(r => r.SharePercent).ToString("0.###") %
+    @Filtered.Count() andelar · summa andel av stugan @Filtered.Sum(r => r.SharePercent).ToString("0.###") %
+    @if (house is null && week is null) { <span> (@houses.Count stugor × 100 %)</span> }
     @if (house is int h) { <span> för stuga @h</span> }
     @if (week is int wk) { <span> vecka @wk</span> }
 </MudText>
@@ -39,10 +40,10 @@
         </TemplateColumn>
         <PropertyColumn Property="r => r.House" Title="Stuga" HeaderStyle="@Nowrap" />
         <PropertyColumn Property="r => r.WeeksText" Title="Veckor" SortBy="r => r.FirstWeek" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.SharePercent" Title="Andel %" Format="0.###" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+        <PropertyColumn Property="r => r.SharePercent" Title="Andel av stugan %" Format="0.###" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <HeaderTemplate>
-                <MudTooltip Text="Andelsprocent från Access-registret. Används med föreningens värde (Fv) i förmögenhetsberäkningen. Summan för de andelar som visas står ovanför listan.">
-                    <span style="white-space:nowrap">Andel % <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
+                <MudTooltip Text="Andelens del av stugans bostadsrätt: veckornas värdepoäng delat med stugans poäng. Varje stuga summerar till 100 %. Avvikelser visas under Kontroll av andelar.">
+                    <span style="white-space:nowrap">Andel av stugan % <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
                 </MudTooltip>
             </HeaderTemplate>
         </PropertyColumn>
