@@ -83,7 +83,7 @@
 @if (rows is not null)
 {
     <MudText Class="mb-2">@rows.Count fakturor, totalt @rows.Sum(r => r.Amount).ToString("N0") kr, obetalt @rows.Where(r => r.PaidOn is null).Sum(r => r.Amount).ToString("N0") kr.</MudText>
-    <MudDataGrid T="InvoiceRow" Items="rows" Dense="true" Hover="true" RowsPerPage="50" Filterable="true">
+    <MudDataGrid T="InvoiceRow" Culture="SwedishCulture.Culture" Items="rows" Dense="true" Hover="true" RowsPerPage="50" Filterable="true">
         <Columns>
             <PropertyColumn Property="r => r.MemberCode" Title="Ägar-id" />
             <PropertyColumn Property="r => r.Name" Title="Namn" />
