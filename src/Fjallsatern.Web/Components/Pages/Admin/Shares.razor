@@ -32,41 +32,51 @@
     @if (week is int wk) { <span> vecka @wk</span> }
 </MudText>
 
-<MudDataGrid T="Row" Culture="SwedishCulture.Culture" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single"
-             HorizontalScrollbar="true">
+<MudDataGrid T="Row" Culture="SwedishCulture.Culture" Items="Filtered" Dense="true" Hover="true" RowsPerPage="50" Loading="rows is null" SortMode="SortMode.Single">
     <Columns>
-        <TemplateColumn Title="Andel" SortBy="r => r.SearchCode" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
-            <CellTemplate><MudLink Href="@($"admin/andelar/{context.Item.Id}")">@context.Item.SearchCode</MudLink></CellTemplate>
+        <TemplateColumn Title="Andel" SortBy="r => r.House * 100 + r.FirstWeek" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+            <CellTemplate>
+                <MudLink Typo="Typo.body2" Href="@($"admin/andelar/{context.Item.Id}")">@context.Item.SearchCode</MudLink>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="display:block">Stuga @context.Item.House, v. @context.Item.WeeksText</MudText>
+            </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.House" Title="Stuga" HeaderStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.WeeksText" Title="Veckor" SortBy="r => r.FirstWeek" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.SharePercent" Title="Andel av stugan %" Format="0.###" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
+        <PropertyColumn Property="r => r.SharePercent" Title="Andel %" Format="0.###" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <HeaderTemplate>
-                <MudTooltip Text="Andelens del av stugans bostadsrätt: veckornas värdepoäng delat med stugans poäng. Varje stuga summerar till 100 %. Avvikelser visas under Kontroll av andelar.">
-                    <span style="white-space:nowrap">Andel av stugan % <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
+                <MudTooltip Text="Andel av stugan: veckornas värdepoäng delat med stugans poäng. Varje stuga summerar till 100 %. Avvikelser visas under Kontroll av andelar.">
+                    <span style="white-space:nowrap">Andel % <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Style="vertical-align:middle" /></span>
                 </MudTooltip>
             </HeaderTemplate>
         </PropertyColumn>
-        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainOwner" HeaderStyle="@Nowrap" CellStyle="min-width:160px">
+        <TemplateColumn Title="Huvudägare" SortBy="r => r.MainOwner">
             <CellTemplate>
                 @if (context.Item.MainOwnerId is int mid)
                 {
-                    <MudLink Href="@($"admin/medlemmar/{mid}")">@context.Item.MainOwner</MudLink>
+                    <MudLink Typo="Typo.body2" Href="@($"admin/medlemmar/{mid}")">@context.Item.MainOwner</MudLink>
                 }
                 else
                 {
                     <MudText Typo="Typo.body2" Color="Color.Warning">@(context.Item.OwnerCount == 0 ? "Ingen ägare" : "Ingen huvudägare")</MudText>
                 }
+                @if (context.Item.OwnerCount > 1)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="display:block">@context.Item.OwnerCount ägare</MudText>
+                }
             </CellTemplate>
         </TemplateColumn>
-        <PropertyColumn Property="r => r.OwnerCount" Title="Ägare" HeaderStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.PurchasedOn" Title="Köpt" Format="yyyy-MM-dd" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
-        <PropertyColumn Property="r => r.PriceText" Title="Pris" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap" />
+        <TemplateColumn Title="Köpt" SortBy="r => r.PurchasedOn" HeaderStyle="@Nowrap" CellStyle="max-width:160px">
+            <CellTemplate>
+                <MudText Typo="Typo.body2" Style="white-space:nowrap">@context.Item.PurchasedOn?.ToString("yyyy-MM-dd")</MudText>
+                @if (!string.IsNullOrWhiteSpace(context.Item.PriceText))
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="display:block;word-break:break-word">@context.Item.PriceText</MudText>
+                }
+            </CellTemplate>
+        </TemplateColumn>
         <TemplateColumn Title="Status" Sortable="false" HeaderStyle="@Nowrap" CellStyle="@Nowrap">
             <CellTemplate>
                 @if (context.Item.Market.Length > 0)
                 {
-                    <MudTooltip Text="@context.Item.Market"><MudChip T="string" Size="Size.Small" Color="Color.Info">@context.Item.MarketShort</MudChip></MudTooltip>
+                    <MudTooltip Text="@context.Item.Market"><MudChip T="string" Size="Size.Small" Class="ma-0" Color="Color.Info">@context.Item.MarketShort</MudChip></MudTooltip>
                 }
                 @if (context.Item.Pledged) { <MudTooltip Text="Pantsatt"><MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" /></MudTooltip> }
                 @if (context.Item.UnderInvestigation) { <MudTooltip Text="Utreds"><MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" /></MudTooltip> }
