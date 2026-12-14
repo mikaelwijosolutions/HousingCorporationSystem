@@ -111,6 +111,9 @@ public class CoOwnerRequestTests
         var row = Assert.Single(await CoOwnerChangeRequests.ListAsync(s2, false));
         var d = await CoOwnerChangeRequests.ApproveAsync(s2, Protector, row.Request.Id, "admin");
         Assert.True(d.Succeeded, string.Join(" ", d.Errors));
+        Assert.Equal("carl@example.se", d.RemovedEmail);
+        Assert.Equal("Carl Delägare", d.RemovedName);
+        Assert.StartsWith("stuga 1, vecka", d.ShareText);
         Assert.False(await s2.Ownerships.AnyAsync(o => o.MemberId == carlId));
         Assert.Equal(MemberStatus.Former, (await s2.Members.SingleAsync(m => m.Id == carlId)).Status);
         Assert.True(await s2.Ownerships.AnyAsync(o => o.MemberId == t.AnnaId && o.ShareId == 101));

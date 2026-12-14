@@ -9,6 +9,7 @@
 @inject ILogger<ChangeRequestsPage> Logger
 @inject Fjallsatern.Core.Security.IFieldProtector Protector
 @inject StaffUsers Staff
+@inject SmtpEmailSender Mail
 @inject NavigationManager Nav
 
 <PageTitle>Ändringsförfrågningar</PageTitle>
@@ -204,6 +205,25 @@ else
                     Snackbar.Add("Inbjudan skickades inte: " + string.Join(" ", inv.Result.Errors.Select(e => e.Description)), Severity.Warning);
                 inviteLink = inv.Link;
             }
+            if (d.RemovedEmail is { } removedEmail)
+            {
+                if (!Mail.IsConfigured) Snackbar.Add("E-post är inte inställd, så delägaren har inte fått något meddelande.", Severity.Warning);
+                else
+                {
+                    try
+                    {
+                        await Mail.SendCoOwnerRemovedAsync(removedEmail, d.RemovedName ?? "", d.ShareText ?? $"andel {row.SearchCode}");
+                        Snackbar.Add($"{d.RemovedName} har fått ett mejl om att hen är borttagen.", Severity.Success);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError(ex, "Could not tell removed co-owner {MemberId}", d.MemberId);
+                        Snackbar.Add($"Mejlet till {removedEmail} kunde inte skickas ({ex.Message}).", Severity.Warning);
+                    }
+                }
+            }
+            else if (r.Kind == CoOwnerChangeKind.Remove)
+                Snackbar.Add("Delägaren har ingen e-postadress, så hen har inte fått något meddelande.", Severity.Info);
         }
         finally
         {

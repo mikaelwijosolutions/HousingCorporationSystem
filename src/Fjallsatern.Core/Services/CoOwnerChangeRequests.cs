@@ -19,7 +19,9 @@ public sealed record CoOwnerRequestRow(CoOwnerChangeRequest Request, string Requ
                                        string? CoOwnerName, string? ExistingMemberName);
 
 /// <summary>Result of an approval: the delägare added (or removed), and the e-mail to invite, if any.</summary>
-public sealed record CoOwnerDecision(IReadOnlyList<string> Errors, int? MemberId = null, string? InviteEmail = null)
+/// <param name="RemovedEmail">Remove: the address to tell the former delägare (their own, or their login's).</param>
+public sealed record CoOwnerDecision(IReadOnlyList<string> Errors, int? MemberId = null, string? InviteEmail = null,
+                                     string? RemovedEmail = null, string? RemovedName = null, string? ShareText = null)
 {
     public bool Succeeded => Errors.Count == 0;
 }
@@ -222,7 +224,7 @@ public static class CoOwnerChangeRequests
         var actor = new ShareActor($"{decidedBy} (begärt av {r.RequestedBy})", true);
 
         int? memberId;
-        string? invite = null;
+        string? invite = null, removedEmail = null, removedName = null, shareText = null;
         if (r.Kind == CoOwnerChangeKind.Add)
         {
             var existing = r.PersonalNumberLookup is null ? null
@@ -245,6 +247,14 @@ public static class CoOwnerChangeRequests
         else
         {
             if (r.CoOwnerMemberId is not int cid) return new(["Begäran saknar delägare."]);
+            var removed = await db.Members.IgnoreQueryFilters().Where(m => m.Id == cid)
+                .Select(m => new { m.Email, Name = (m.FirstName + " " + m.LastName).Trim() }).SingleOrDefaultAsync(ct);
+            removedName = removed?.Name;
+            removedEmail = removed?.Email
+                ?? await db.Users.Where(u => u.MemberId == cid && u.Email != null).Select(u => u.Email).FirstOrDefaultAsync(ct);
+            var share = await db.Shares.IgnoreQueryFilters().AsNoTracking().Include(s => s.Weeks).SingleOrDefaultAsync(s => s.Id == r.ShareId, ct);
+            shareText = share is null ? null
+                : $"stuga {share.House}, vecka {string.Join(", ", share.Weeks.Select(w => w.WeekNumber).Order())}";
             var errors = await CoOwners.RemoveAsync(db, r.ShareId, cid, actor, ct);
             if (errors.Count > 0) return new(errors);
             memberId = cid;
@@ -257,7 +267,7 @@ public static class CoOwnerChangeRequests
         // The personnummer is now on the member (or was already); the request doesn't need its copy.
         r.PersonalNumberEncrypted = null;
         await db.SaveChangesAsync(ct);
-        return new([], memberId, invite);
+        return new([], memberId, invite, removedEmail, removedName, shareText);
     }
 
     /// <summary>Turns the request down; the huvudägare sees the reason on Mina sidor. Staff only.</summary>

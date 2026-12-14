@@ -198,8 +198,17 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         if (user.MemberId == memberId) return IdentityResult.Success;
         if (memberId is null && user.Email is null)
             return Fail("Kontot skapades med BankID och har ingen e-post. Det kan inte kopplas loss, spärra det i stället.");
+        var previous = user.MemberId;
         var result = await LinkCoreAsync(um, db, user, memberId, me.Name);
         logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me.Name, user.Email, memberId);
+        // Mikael 2026-12-14: whoever is disconnected gets an e-mail about it.
+        if (result.Succeeded && memberId is null && previous is int was && user.Email is { } email && mail.IsConfigured)
+        {
+            var name = await db.Members.IgnoreQueryFilters().Where(m => m.Id == was)
+                .Select(m => (m.FirstName + " " + m.LastName).Trim()).SingleOrDefaultAsync();
+            try { await mail.SendLoginUnlinkedAsync(email, name); }
+            catch (Exception ex) { logger.LogError(ex, "Could not tell {User} that the login was disconnected", email); }
+        }
         return result;
     }
 
