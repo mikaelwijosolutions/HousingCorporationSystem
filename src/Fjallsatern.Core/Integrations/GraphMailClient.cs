@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Fjallsatern.Core.Services;
 
 namespace Fjallsatern.Core.Integrations;
 
@@ -29,20 +30,37 @@ public class GraphMailClient(GraphMailOptions options, HttpClient http, TimeProv
 
     public bool IsConfigured => options.IsConfigured;
 
-    public async Task SendAsync(string from, string fromName, string to, string subject, string html, CancellationToken ct = default)
+    public Task SendAsync(string from, string fromName, string to, string subject, string html, CancellationToken ct = default) =>
+        SendAsync(from, fromName, to, subject, html, [], null, ct);
+
+    /// <summary>
+    /// Sends <paramref name="html"/> with <paramref name="inlineImages"/> as inline attachments (shown where the HTML
+    /// says <c>cid:{ContentId}</c>), and answers going to <paramref name="replyTo"/> when given.
+    /// </summary>
+    public async Task SendAsync(string from, string fromName, string to, string subject, string html,
+                                IReadOnlyList<EmailImage> inlineImages, string? replyTo, CancellationToken ct = default)
     {
         var token = await GetTokenAsync(ct);
-        var body = new
+        var message = new Dictionary<string, object>
         {
-            message = new
-            {
-                subject,
-                body = new { contentType = "HTML", content = html },
-                from = new { emailAddress = new { address = from, name = fromName } },
-                toRecipients = new[] { new { emailAddress = new { address = to } } },
-            },
-            saveToSentItems = false,
+            ["subject"] = subject,
+            ["body"] = new { contentType = "HTML", content = html },
+            ["from"] = new { emailAddress = new { address = from, name = fromName } },
+            ["toRecipients"] = new[] { new { emailAddress = new { address = to } } },
         };
+        if (!string.IsNullOrWhiteSpace(replyTo))
+            message["replyTo"] = new[] { new { emailAddress = new { address = replyTo } } };
+        if (inlineImages.Count > 0)
+            message["attachments"] = inlineImages.Select(i => new Dictionary<string, object>
+            {
+                ["@odata.type"] = "#microsoft.graph.fileAttachment",
+                ["name"] = i.FileName,
+                ["contentType"] = i.ContentType,
+                ["contentBytes"] = Convert.ToBase64String(i.Data),
+                ["contentId"] = i.ContentId,
+                ["isInline"] = true,
+            }).ToArray();
+        var body = new { message, saveToSentItems = false };
         using var req = new HttpRequestMessage(HttpMethod.Post,
             $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(from)}/sendMail")
         {

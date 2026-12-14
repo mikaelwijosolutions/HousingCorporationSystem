@@ -11,7 +11,7 @@ namespace Fjallsatern.Web.Services;
 /// Tells the other party in a marketplace deal by e-mail, when they have an address and e-mail is set up.
 /// Failures are logged and never stop the action; the page shows the same status anyway.
 /// </summary>
-public class MarketNotifier(ScopedDbContextFactory factory, SmtpEmailSender mail, NavigationManager nav, ILogger<MarketNotifier> logger)
+public class MarketNotifier(ScopedDbContextFactory factory, SystemSettings settings, SmtpEmailSender mail, NavigationManager nav, ILogger<MarketNotifier> logger)
 {
     public async Task NotifyAsync(MarketEvent? ev)
     {
@@ -40,12 +40,13 @@ public class MarketNotifier(ScopedDbContextFactory factory, SmtpEmailSender mail
             var emails = await db.Members.AsNoTracking().Where(m => ids.Contains(m.Id) && m.Email != null).Select(m => m.Email!).ToListAsync();
             var link = nav.ToAbsoluteUri("mina-affarer").ToString();
             var enc = HtmlEncoder.Default;
+            var cfg = await settings.GetAsync();
             foreach (var to in emails)
             {
                 try
                 {
-                    await mail.SendAsync(to, "Fjällsätern: köp och byte av andelar",
-                        $"<p>Hej!</p><p>{enc.Encode(text)}</p><p><a href=\"{enc.Encode(link)}\">Öppna Mina affärer</a></p>");
+                    await mail.SendAsync(to, $"{cfg.ShortName}: köp och byte av andelar",
+                        $"<p>Hej!</p><p>{enc.Encode(text)}</p>{EmailLayout.Button(link, "Öppna Mina affärer")}{EmailLayout.Signature(cfg)}");
                 }
                 catch (Exception ex) { logger.LogWarning(ex, "Could not send marketplace e-mail to {To}", to); }
             }
