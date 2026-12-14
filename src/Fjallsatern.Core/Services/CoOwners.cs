@@ -54,27 +54,8 @@ public static class CoOwners
         }
         else
         {
-            var errors = new List<string>();
-            if (string.IsNullOrWhiteSpace(req.FirstName) && string.IsNullOrWhiteSpace(req.LastName))
-                errors.Add("Ange förnamn eller efternamn.");
-            Check(errors, "Förnamn", req.FirstName, 60);
-            Check(errors, "Efternamn", req.LastName, 60);
-            Check(errors, "c/o", req.CareOf, 60);
-            Check(errors, "Adress", req.StreetAddress, 60);
-            Check(errors, "Postadress", req.PostalAddress, 60);
-            Check(errors, "E-post", req.Email, 100);
-            Check(errors, "Mobil", req.MobilePhone, 30);
-            if (!string.IsNullOrWhiteSpace(req.Email) && !System.Net.Mail.MailAddress.TryCreate(req.Email.Trim(), out _))
-                errors.Add("E-postadressen är inte giltig.");
             var pn = Clean(req.PersonalNumber);
-            string? lookup = null;
-            if (pn is not null)
-            {
-                lookup = protector.PersonalNumberLookup(pn);
-                if (lookup is null) errors.Add("Personnumret ska ha 10 eller 12 siffror, t.ex. 680202-0575.");
-                else if (await db.Members.IgnoreQueryFilters().AnyAsync(m => m.PersonalNumberLookup == lookup, ct))
-                    errors.Add("Det finns redan en medlem med det personnumret. Välj Befintlig medlem i stället.");
-            }
+            var (errors, lookup) = await ValidateNewPersonAsync(db, protector, req, ct);
             if (errors.Count > 0) return new(null, errors);
 
             member = new Member
@@ -109,6 +90,60 @@ public static class CoOwners
         await ShareLog.AddAsync(db, actor, share.Id, "coowner.added", $"Lade till {member.FullName} som delägare (12)", member.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         return new(member.Id, []);
+    }
+
+    /// <summary>
+    /// Checks a new person's details. Returns the errors (in Swedish) and the personnummer's lookup hash. A
+    /// personnummer that already belongs to a member is an error: add that member instead.
+    /// </summary>
+    public static async Task<(List<string> Errors, string? Lookup)> ValidateNewPersonAsync(AppDbContext db, IFieldProtector protector,
+                                                                                         CoOwnerRequest req, CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(req.FirstName) && string.IsNullOrWhiteSpace(req.LastName))
+            errors.Add("Ange förnamn eller efternamn.");
+        Check(errors, "Förnamn", req.FirstName, 60);
+        Check(errors, "Efternamn", req.LastName, 60);
+        Check(errors, "c/o", req.CareOf, 60);
+        Check(errors, "Adress", req.StreetAddress, 60);
+        Check(errors, "Postadress", req.PostalAddress, 60);
+        Check(errors, "E-post", req.Email, 100);
+        Check(errors, "Mobil", req.MobilePhone, 30);
+        if (!string.IsNullOrWhiteSpace(req.Email) && !System.Net.Mail.MailAddress.TryCreate(req.Email.Trim(), out _))
+            errors.Add("E-postadressen är inte giltig.");
+        var pn = Clean(req.PersonalNumber);
+        string? lookup = null;
+        if (pn is not null)
+        {
+            lookup = protector.PersonalNumberLookup(pn);
+            if (lookup is null) errors.Add("Personnumret ska ha 10 eller 12 siffror, t.ex. 680202-0575.");
+            else if (await db.Members.IgnoreQueryFilters().AnyAsync(m => m.PersonalNumberLookup == lookup, ct))
+                errors.Add("Det finns redan en medlem med det personnumret. Välj Befintlig medlem i stället.");
+        }
+        return (errors, lookup);
+    }
+
+    /// <summary>
+    /// Takes a delägare (12) off a share. The huvudägare (11) can't be removed here: that is an överlåtelse.
+    /// A member who then owns nothing becomes Tidigare medlem; their login stays but shows no share.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> RemoveAsync(AppDbContext db, int shareId, int memberId, ShareActor? actor = null,
+                                                                CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) return ["Kräver administratör."];
+        var row = await db.Ownerships.Include(o => o.Member)
+            .SingleOrDefaultAsync(o => o.ShareId == shareId && o.MemberId == memberId && o.Category == OwnerCategory.CoOwner, ct);
+        if (row?.Member is not { } member) return ["Personen är inte delägare på andelen."];
+        db.Ownerships.Remove(row);
+        var remaining = await db.Ownerships.Where(o => o.ShareId == shareId && o.Id != row.Id).ToListAsync(ct);
+        var count = remaining.Select(o => o.MemberId).Distinct().Count();
+        foreach (var o in remaining) o.OwnerCount = count;
+        if (!await db.Ownerships.AnyAsync(o => o.MemberId == memberId && o.Id != row.Id, ct))
+            member.Status = MemberStatus.Former;
+        await db.SaveChangesAsync(ct);
+        await ShareLog.AddAsync(db, actor, shareId, "coowner.removed", $"Tog bort {member.FullName} som delägare (12)", member.Id, ct: ct);
+        await db.SaveChangesAsync(ct);
+        return [];
     }
 
     /// <summary>

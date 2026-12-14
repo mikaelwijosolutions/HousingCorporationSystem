@@ -41,6 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<AppFile> AppFiles => Set<AppFile>();
     public DbSet<MemberChange> MemberChanges => Set<MemberChange>();
     public DbSet<MemberChangeRequest> MemberChangeRequests => Set<MemberChangeRequest>();
+    public DbSet<CoOwnerChangeRequest> CoOwnerChangeRequests => Set<CoOwnerChangeRequest>();
     public DbSet<RentalOffer> RentalOffers => Set<RentalOffer>();
     public DbSet<RentalRequest> RentalRequests => Set<RentalRequest>();
     public DbSet<RentalRequestWeek> RentalRequestWeeks => Set<RentalRequestWeek>();
@@ -376,6 +377,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(r => r.DecisionNote).HasMaxLength(500);
             // A member sees their own requests; administrators see all.
             e.HasQueryFilter(r => ScopeIsStaff || r.MemberId == ScopeMemberId);
+        });
+
+        b.Entity<CoOwnerChangeRequest>(e =>
+        {
+            e.ToTable("CoOwnerChangeRequests");
+            e.HasOne(r => r.Share).WithMany().HasForeignKey(r => r.ShareId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(r => r.RequestedByMember).WithMany().HasForeignKey(r => r.RequestedByMemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.Status, r.RequestedAtUtc });
+            e.HasIndex(r => new { r.ShareId, r.Status });
+            e.Ignore(r => r.FullName);
+            e.Property(r => r.FirstName).HasMaxLength(60);
+            e.Property(r => r.LastName).HasMaxLength(60);
+            e.Property(r => r.PersonalNumberEncrypted).HasMaxLength(200);
+            e.Property(r => r.PersonalNumberLookup).HasMaxLength(64);
+            e.Property(r => r.StreetAddress).HasMaxLength(60);
+            e.Property(r => r.PostalAddress).HasMaxLength(60);
+            e.Property(r => r.Email).HasMaxLength(100);
+            e.Property(r => r.MobilePhone).HasMaxLength(30);
+            e.Property(r => r.RequestedBy).HasMaxLength(130);
+            e.Property(r => r.DecidedBy).HasMaxLength(256);
+            e.Property(r => r.DecisionNote).HasMaxLength(500);
+            // The huvudägare sees their own requests; administrators see all.
+            e.HasQueryFilter(r => ScopeIsStaff || r.RequestedByMemberId == ScopeMemberId);
         });
 
         b.Entity<MemberChange>(e =>

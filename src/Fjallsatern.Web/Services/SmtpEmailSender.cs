@@ -138,6 +138,36 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
             """);
     }
 
+    /// <summary>To a delägare whom the huvudägare (with the association's approval) took off a share.</summary>
+    public async Task SendCoOwnerRemovedAsync(string email, string name, string shareText)
+    {
+        var s = await settings.GetAsync();
+        var enc = HtmlEncoder.Default;
+        await SendAsync(email, $"Du är inte längre delägare – {s.ShortName}",
+            $"""
+            <p>Hej {enc.Encode(name)}!</p>
+            <p>Du är inte längre registrerad som delägare på {enc.Encode(shareText)} i {enc.Encode(s.AssociationName)}.
+            Huvudägaren har begärt ändringen och föreningen har godkänt den.</p>
+            <p>Du ser därför inte längre andelen under Mina sidor. Tror du att det är fel, kontakta föreningen.</p>
+            {EmailLayout.Signature(s)}
+            """);
+    }
+
+    /// <summary>To a user whose login an administrator disconnected from a share owner.</summary>
+    public async Task SendLoginUnlinkedAsync(string email, string? memberName)
+    {
+        var s = await settings.GetAsync();
+        var enc = HtmlEncoder.Default;
+        await SendAsync(email, $"Din inloggning är bortkopplad – {s.ShortName}",
+            $"""
+            <p>Hej!</p>
+            <p>Din inloggning ({enc.Encode(email)}) i {enc.Encode(s.AssociationName)}s medlemssystem är inte längre kopplad till
+            {(memberName is null ? "en andelsägare" : "andelsägaren " + enc.Encode(memberName))}. Du ser därför inte längre andelar och avgifter under Mina sidor.</p>
+            <p>Tror du att det är fel, kontakta föreningen.</p>
+            {EmailLayout.Signature(s)}
+            """);
+    }
+
     // Identity's own mails (forgot password etc.) are skipped with a warning when SMTP isn't set up, as before.
     private Task SendOrSkipAsync(string to, string subject, string html)
     {

@@ -96,7 +96,7 @@
         {
             await using var db = await Factory.CreateAsync(DataScope.Staff);
             unseen = await Arrivals.CountUnseenAsync(db);
-            pendingChanges = await MemberChangeRequests.CountPendingAsync(db);
+            pendingChanges = await MemberChangeRequests.CountPendingAsync(db) + await CoOwnerChangeRequests.CountPendingAsync(db);
             pendingRentals = await RentalService.CountPendingAsync(db);
         }
         catch (Exception) { unseen = 0; pendingChanges = 0; pendingRentals = 0; } // the menu must render even if the database is unavailable
