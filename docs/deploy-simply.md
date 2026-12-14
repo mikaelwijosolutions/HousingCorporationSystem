@@ -182,6 +182,27 @@ and stores it in `Simply.pubxml.user`, which git ignores.
    then restart the app pool in the control panel. For details, temporarily set `stdoutLogEnabled="true"` in the
    deployed `web.config`, reload the page, read `logs\stdout_*.log` by FTP, and turn it off again.
 
+## Own address: app.fjallsatern.se
+
+The same site can answer on more host names. Production: `app.fjallsatern.se` and `hcs.wijosolutions.se`;
+staging: `app.staging.fjallsatern.se` and `hcs.staging.wijosolutions.se`.
+
+1. **simply.com**: add `fjallsatern.se` to the account as a DNS service/alias domain (Website > domain alias) and
+   point `app.fjallsatern.se` (and `app.staging.fjallsatern.se`) at the **same folder** as `hcs` (`hcs.staging`).
+2. **DNS for fjallsatern.se** (wherever it is managed): `CNAME app -> hcs.wijosolutions.se` and
+   `CNAME app.staging -> hcs.staging.wijosolutions.se`. If the DNS lives at simply.com, the alias creates these.
+3. **HTTPS**: Website > HTTPS protection > Let's Encrypt for each new name (once DNS points to simply.com).
+4. **Settings file** on the server:
+   ```json
+   "App": { "PublicHost": "app.fjallsatern.se" },
+   "AllowedHosts": "app.fjallsatern.se;hcs.wijosolutions.se"
+   ```
+   (staging: `app.staging.fjallsatern.se;hcs.staging.wijosolutions.se`). With `PublicHost` set, the old name
+   redirects to the new one, so e-mail links, logins and callbacks all use one address. Leave `PublicHost` empty
+   until the new name works with HTTPS, otherwise the site redirects to an address that doesn't answer yet.
+5. **Callbacks** registered elsewhere must use the new name: Idura (BankID)
+   `https://app.fjallsatern.se/signin-bankid`, Spiris `https://app.fjallsatern.se/integrations/spiris/callback`.
+
 ## E-mail through Microsoft 365
 
 Microsoft is turning off SMTP basic authentication in Exchange Online by default from the end of December 2026,

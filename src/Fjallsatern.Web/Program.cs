@@ -176,6 +176,9 @@ if (Directory.Exists(wellKnown))
     });
 }
 
+// One public address (App:PublicHost); other host names of the site redirect there.
+app.UseCanonicalHost(config["App:PublicHost"]);
+
 app.UseHttpsRedirection();
 // Swedish only: dates yyyy-MM-dd and Swedish texts regardless of the browser's language.
 app.UseRequestLocalization(new RequestLocalizationOptions
