@@ -53,7 +53,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
             Row("Meddelande", n.Note);
             html.Append("</table>");
             var link = nav.ToAbsoluteUri("admin/ankomstanmalningar").ToString();
-            html.Append($"<p><a href=\"{enc.Encode(link)}\">Öppna inkorgen för ankomstanmälningar</a></p>");
+            html.Append(EmailLayout.Button(link, "Öppna inkorgen för ankomstanmälningar"));
 
             var subject = n.Status == ArrivalStatus.Coming
                 ? $"Ankomstanmälan stuga {w.House}, vecka {w.WeekNumber}"
