@@ -41,6 +41,20 @@ public class ShareCheckTests
     }
 
     [Fact]
+    public async Task Typed_owner_count_is_ignored()
+    {
+        using var t = new TestDb();
+        await using (var db = await t.Factory.CreateAsync(DataScope.Staff))
+        {
+            foreach (var o in db.Ownerships) o.OwnerCount = 3; // as typed in Access, but only one owner row each
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = await t.Factory.CreateAsync(DataScope.Staff);
+        Assert.DoesNotContain(await ShareChecks.RunAsync(read), i => i.Kind == ShareIssueKind.Owners);
+    }
+
+    [Fact]
     public async Task Members_cannot_run_checks()
     {
         using var t = new TestDb();

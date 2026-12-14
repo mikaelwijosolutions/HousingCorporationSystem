@@ -32,6 +32,10 @@ public class Ownership
     public string SearchCode { get; set; } = "";
 
     public OwnerCategory Category { get; set; }
+    /// <summary>
+    /// Not used for anything: the number of owners is always counted from the owner rows. Access's typed
+    /// "Antal ägare" was often out of date and is no longer imported or compared; transfers still note the count.
+    /// </summary>
     public int? OwnerCount { get; set; }
     public DateOnly? PurchasedOn { get; set; }
     public string? Seller { get; set; }
