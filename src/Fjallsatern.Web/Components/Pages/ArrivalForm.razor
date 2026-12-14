@@ -7,6 +7,7 @@
 @inject SystemSettings Settings
 @inject ArrivalNotifier Notifier
 @inject AdminInboxSignal Inbox
+@inject NavigationManager Nav
 
 <PageTitle>Ankomstanmälan</PageTitle>
 
@@ -30,10 +31,21 @@ else
         <MudItem xs="12" md="8">
             <MudPaper Class="pa-5">
                 <MudForm @ref="form" ReadOnly="!canEdit">
-                    <MudSelect T="string" Value="selectedKey" ValueChanged="SelectWeek" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4">
+                    <MudSelect T="string" Value="selectedKey" ValueChanged="OnWeekChosen" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4"
+                               ToStringFunc="WeekLabel" HelperText="Veckor markerade ”Redan anmäld” har redan en ankomstanmälan. Väljer du en sådan ändrar du den.">
                         @foreach (var w in weeks)
                         {
-                            <MudSelectItem T="string" Value="@Key(w)">Vecka @w.WeekNumber, @w.Year · hus @w.House (@ArrivalText.WeekDates(w.Year, w.WeekNumber))</MudSelectItem>
+                            <MudSelectItem T="string" Value="@Key(w)">
+                                Vecka @w.WeekNumber, @w.Year · hus @w.House (@ArrivalText.WeekDates(w.Year, w.WeekNumber))
+                                @if (w.Status == ArrivalStatus.Coming)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Filled.Check" Class="ml-2">Redan anmäld</MudChip>
+                                }
+                                else if (w.Status == ArrivalStatus.NotComing)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Class="ml-2">Kommer inte</MudChip>
+                                }
+                            </MudSelectItem>
                         }
                     </MudSelect>
 
@@ -144,6 +156,20 @@ else
     private int Cost => model.LinenSets * prices.LinenSetPrice + model.FirewoodCartons * prices.FirewoodCartonPrice;
     private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
 
+    /// <summary>Text shown in the closed select box, with the week's arrival state.</summary>
+    private string? WeekLabel(string? key)
+    {
+        var w = weeks?.FirstOrDefault(x => Key(x) == key);
+        if (w is null) return null;
+        var text = $"Vecka {w.WeekNumber}, {w.Year} · hus {w.House} ({ArrivalText.WeekDates(w.Year, w.WeekNumber)})";
+        return w.Status switch
+        {
+            ArrivalStatus.Coming => text + " · ✓ Redan anmäld",
+            ArrivalStatus.NotComing => text + " · Kommer inte",
+            _ => text,
+        };
+    }
+
     protected override async Task OnInitializedAsync()
     {
         prices = await Settings.GetAsync();
@@ -161,6 +187,17 @@ else
         await using var db = await Data.OpenOwnAsync();
         member ??= await db.Members.AsNoTracking().SingleOrDefaultAsync();
         weeks = (await Arrivals.GetMyWeeksAsync(db, ArrivalText.Today())).Where(w => w.IsMine).ToList();
+    }
+
+    /// <summary>
+    /// Picking a week in the list gives the same page and address as "Ändra anmälan" on Mina sidor
+    /// (ankomstanmalan?vecka=..&amp;ar=..), with an existing notice filled in for editing.
+    /// </summary>
+    private void OnWeekChosen(string key)
+    {
+        SelectWeek(key);
+        if (Selected is { } w)
+            Nav.NavigateTo($"ankomstanmalan?vecka={w.ShareWeekId}&ar={w.Year}", replace: true);
     }
 
     private void SelectWeek(string key)
