@@ -8,6 +8,7 @@
 @inject AuthenticationStateProvider Auth
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject ILogger<MarketPlace> Logger
 @inject MemberData Data
 
@@ -217,7 +218,7 @@ else
                         @if (CanAct && l.Status is ListingStatus.Open or ListingStatus.Reserved)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.Undo"
-                                       OnClick="@(() => Run(() => Market.WithdrawListingAsync(ActingId, l.Id, Actor), "Annonsen är tillbakadragen."))" Disabled="busy">Dra tillbaka</MudButton>
+                                       OnClick="() => WithdrawListing(l)" Disabled="busy">Dra tillbaka</MudButton>
                         }
                     </MudStack>
                     @if (editListing?.Id == l.Id)
@@ -262,22 +263,22 @@ else
                                             @if (CanAct && i.Status == InterestStatus.Pending && l.Status == ListingStatus.Open)
                                             {
                                                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.AcceptInterestAsync(ActingId, i.Id, Actor), "Du har accepterat intresset. Kontakta köparen och bekräfta när affären är klar."))">Acceptera</MudButton>
+                                                           OnClick="() => AcceptInterest(l, i)">Acceptera</MudButton>
                                             }
                                             @if (CanAct && i.Status == InterestStatus.Pending)
                                             {
                                                 <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.DeclineInterestAsync(ActingId, i.Id, Actor), "Du har tackat nej."))">Avböj</MudButton>
+                                                           OnClick="() => DeclineInterest(l, i)">Avböj</MudButton>
                                             }
                                             @if (CanAct && i.Status == InterestStatus.Accepted)
                                             {
                                                 @if (!i.SellerConfirmed)
                                                 {
                                                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
-                                                               OnClick="() => Confirm(i.Id, seller: true)">Jag har fått betalt</MudButton>
+                                                               OnClick="() => Confirm(l, i, seller: true)">Jag har fått betalt</MudButton>
                                                 }
                                                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="busy"
-                                                           OnClick="@(() => Run(() => Market.CancelDealAsync(ActingId, i.Id, Actor), "Affären är avbruten och andelen är utlagd igen."))">Avbryt affären</MudButton>
+                                                           OnClick="() => CancelDeal(l, i)">Avbryt affären</MudButton>
                                             }
                                         </td>
                                     </tr>
@@ -304,12 +305,12 @@ else
                         @if (CanAct && i.Status == InterestStatus.Accepted && !i.BuyerConfirmed)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
-                                       OnClick="() => Confirm(i.Id, seller: false)">@(l.Kind == ListingKind.Sale ? "Jag har betalat" : "Affären är klar")</MudButton>
+                                       OnClick="() => Confirm(l, i, seller: false)">@(l.Kind == ListingKind.Sale ? "Jag har betalat" : "Affären är klar")</MudButton>
                         }
                         @if (CanAct && i.Status is InterestStatus.Pending or InterestStatus.Accepted)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="busy"
-                                       OnClick="@(() => Run(() => Market.WithdrawInterestAsync(ActingId, i.Id, Actor), "Din intresseanmälan är tillbakadragen."))">Dra tillbaka</MudButton>
+                                       OnClick="() => WithdrawInterest(l, i)">Dra tillbaka</MudButton>
                         }
                     </MudStack>
                     <MudText Typo="Typo.body2">
@@ -455,6 +456,13 @@ else
         var items = ownShares.Where(s => n.Selected.Contains(s.ShareId))
             .Select(s => (s.ShareId, n.SamePrice ? n.PriceText : n.Prices.GetValueOrDefault(s.ShareId))).ToList();
         var what = items.Count > 1 ? $"{items.Count} andelar är utlagda" : "Andelen är utlagd";
+        var sale = n.Kind == ListingKind.Sale;
+        var details = ownShares.Where(s => n.Selected.Contains(s.ShareId))
+            .Select(s => $"{s.Label}: {PriceOrNone(n.SamePrice ? n.PriceText : n.Prices.GetValueOrDefault(s.ShareId))}");
+        if (!await Dialogs.ConfirmAsync(sale ? "Lägg ut till salu" : "Lägg ut för byte",
+                $"{(items.Count == 1 ? "Andelen" : $"{items.Count} andelar")}{ForWhom} läggs ut {(sale ? "till salu" : "för byte")} och syns direkt för alla medlemmar, "
+                + "som kan anmäla intresse. Ingenting överlåts förrän du har accepterat en intressent och ni båda har bekräftat att affären är klar.",
+                sale ? "Lägg ut till salu" : "Lägg ut för byte", details)) return;
         if (await Run(() => Market.CreateListingsAsync(ActingId, items, n.Kind, n.Description, Actor),
                       n.Kind == ListingKind.Sale ? $"{what} till salu." : $"{what} för byte."))
             newListing = null;
@@ -480,6 +488,12 @@ else
     {
         if (interest is null) return;
         var i = interest;
+        var offered = l.Kind == ListingKind.Swap ? ownShares.FirstOrDefault(s => s.ShareId == i.OfferedShareId) : null;
+        if (!await Dialogs.ConfirmAsync("Skicka intresseanmälan",
+                $"Ägaren till {l.Share.Label} får veta att du{ForWhom} vill {(l.Kind == ListingKind.Sale ? "köpa andelen" : $"byta mot {offered?.Label}")}"
+                + $"{(string.IsNullOrWhiteSpace(i.PriceText) ? " till ägarens pris" : $", bud {i.PriceText}")}. Om ägaren accepterar får ni varandras "
+                + "kontaktuppgifter. Det är inte bindande förrän ni båda har bekräftat att affären är klar.",
+                "Skicka")) return;
         if (await Run(() => Market.RegisterInterestAsync(ActingId, l.Id, i.OfferedShareId, i.PriceText, i.Message, Actor),
                       "Din intresseanmälan är skickad till ägaren."))
         {
@@ -488,8 +502,80 @@ else
         }
     }
 
-    private Task Confirm(int interestId, bool seller) =>
-        Run(() => Market.ConfirmAsync(ActingId, interestId, Actor), null);
+    private async Task Confirm(MarketListingView l, MarketInterestView i, bool seller)
+    {
+        var otherDone = seller ? i.BuyerConfirmed : i.SellerConfirmed;
+        var sale = l.Kind == ListingKind.Sale;
+        var what = sale
+            ? (seller ? $"du{ForWhom} har fått betalt för {l.Share.Label}" : $"du{ForWhom} har betalat för {l.Share.Label}")
+            : $"bytet av {l.Share.Label} är klart";
+        var price = i.AgreedPriceText ?? i.PriceText ?? l.PriceText;
+        var message = $"Du bekräftar att {what}{(price is null ? "" : $" ({price})")}. "
+            + (otherDone
+                ? (sale ? "Den andra parten har redan bekräftat, så andelen överlåts direkt till köparen och registreras i medlemsregistret."
+                        : "Den andra parten har redan bekräftat, så andelarna byter ägare direkt och registreras i medlemsregistret.")
+                : "När den andra parten också har bekräftat överlåts andelen och registreras i medlemsregistret.");
+        if (!await Dialogs.ConfirmAsync(sale ? (seller ? "Jag har fått betalt" : "Jag har betalat") : "Affären är klar", message,
+                otherDone ? "Bekräfta och överlåt" : "Bekräfta",
+                warning: otherDone ? "Överlåtelsen kan inte ångras här. Om något blir fel måste en administratör rätta det." : null)) return;
+        await Run(() => Market.ConfirmAsync(ActingId, i.Id, Actor), null);
+    }
+
+    private async Task WithdrawListing(MarketListingView l)
+    {
+        var reserved = l.Status == ListingStatus.Reserved;
+        var active = l.Interests.Count(x => x.Status is InterestStatus.Pending or InterestStatus.Accepted);
+        if (!await Dialogs.ConfirmAsync("Dra tillbaka annonsen",
+                $"{l.Share.Label} tas bort från {(l.Kind == ListingKind.Sale ? "Andelar till salu" : "Byt andel")}"
+                + (active > 0 ? $" och {(active == 1 ? "den som har anmält intresse" : $"de {active} som har anmält intresse")} får besked." : ".")
+                + (reserved ? " Den pågående affären avbryts." : ""),
+                "Dra tillbaka", destructive: true)) return;
+        await Run(() => Market.WithdrawListingAsync(ActingId, l.Id, Actor), "Annonsen är tillbakadragen.");
+    }
+
+    private async Task AcceptInterest(MarketListingView l, MarketInterestView i)
+    {
+        var others = l.Interests.Count(x => x.Id != i.Id && x.Status == InterestStatus.Pending);
+        if (!await Dialogs.ConfirmAsync("Acceptera intresset",
+                $"Du{ForWhom} accepterar {i.MemberName}s intresse för {l.Share.Label}"
+                + (i.OfferedShare is { } os ? $" i byte mot {os.Label}" : "")
+                + $" till priset {i.PriceText ?? l.PriceText ?? "enligt överenskommelse"}. Ni får varandras kontaktuppgifter och annonsen "
+                + "reserveras, så ingen annan kan accepteras medan affären pågår."
+                + (others > 0 ? $" {(others == 1 ? "Den andra intresseanmälan" : $"De {others} andra intresseanmälningarna")} ligger kvar om affären avbryts." : "")
+                + " Andelen överlåts först när ni båda har bekräftat att affären är klar.",
+                "Acceptera")) return;
+        await Run(() => Market.AcceptInterestAsync(ActingId, i.Id, Actor), "Du har accepterat intresset. Kontakta köparen och bekräfta när affären är klar.");
+    }
+
+    private async Task DeclineInterest(MarketListingView l, MarketInterestView i)
+    {
+        if (!await Dialogs.ConfirmAsync("Avböj intresset",
+                $"{i.MemberName} får besked om att du{ForWhom} tackar nej till intresset för {l.Share.Label}.",
+                "Avböj", destructive: true)) return;
+        await Run(() => Market.DeclineInterestAsync(ActingId, i.Id, Actor), "Du har tackat nej.");
+    }
+
+    private async Task CancelDeal(MarketListingView l, MarketInterestView i)
+    {
+        if (!await Dialogs.ConfirmAsync("Avbryt affären",
+                $"Affären med {i.MemberName} om {l.Share.Label} avbryts och {i.MemberName} får besked. Andelen läggs ut igen.",
+                "Avbryt affären", destructive: true)) return;
+        await Run(() => Market.CancelDealAsync(ActingId, i.Id, Actor), "Affären är avbruten och andelen är utlagd igen.");
+    }
+
+    private async Task WithdrawInterest(MarketListingView l, MarketInterestView i)
+    {
+        if (!await Dialogs.ConfirmAsync("Dra tillbaka intresseanmälan",
+                $"Din{ForWhom} intresseanmälan för {l.Share.Label} dras tillbaka och ägaren får besked."
+                + (i.Status == InterestStatus.Accepted ? " Ägaren har redan accepterat, så den pågående affären avbryts." : ""),
+                "Dra tillbaka", destructive: true)) return;
+        await Run(() => Market.WithdrawInterestAsync(ActingId, i.Id, Actor), "Din intresseanmälan är tillbakadragen.");
+    }
+
+    private static string PriceOrNone(string? price) => string.IsNullOrWhiteSpace(price) ? "inget pris angivet" : price;
+
+    /// <summary>" (för Anna Andersson)" when an administrator acts for another member, so the dialog says on whose behalf.</summary>
+    private string ForWhom => actingFor is not null && actingFor.Id != memberId ? $" (för {actingFor.Name})" : "";
 
     /// <summary>Runs an action, shows the outcome, tells the other party and reloads. Returns whether it succeeded.</summary>
     private async Task<bool> Run(Func<Task<MarketResult>> action, string? success)
