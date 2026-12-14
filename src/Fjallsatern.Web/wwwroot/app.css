@@ -562,3 +562,6 @@ img.fs-logo {
 }
 .fs-policy h2 { font-size: 1.15rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
 .fs-policy p, .fs-policy li { max-width: 48rem; }
+
+/* Date fields: the field is narrow, but the calendar popup keeps its natural width. */
+.fs-date { width: 11rem; }

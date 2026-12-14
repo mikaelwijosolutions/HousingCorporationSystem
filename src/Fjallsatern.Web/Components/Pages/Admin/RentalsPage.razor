@@ -174,21 +174,91 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="OfferOneAsync">Lägg ut veckan</MudButton>
             </MudStack>
             <MudDivider Class="my-3" />
-            <MudText Typo="Typo.subtitle2" Class="mb-1">Föreningens egna veckor för en period</MudText>
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Sök veckor att lägga ut</MudText>
             <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
-                Lägg ut föreningens veckor (kategori 22) som börjar inom perioden, t.ex. en vecka eller en månad i taget. Veckor som redan är
-                utlagda, uthyrda eller har anmäld ankomst hoppas över.
+                Sök fram veckor med ankomst inom en period, t.ex. en vecka eller en månad i taget, kryssa i de som ska läggas ut och klicka
+                Lägg ut valda. Veckor som redan är utlagda, uthyrda eller har anmäld ankomst visas men kan inte väljas.
             </MudText>
             <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap" Spacing="3">
-                <MudDatePicker @bind-Date="periodFrom" Label="Från (ankomstdag)" DateFormat="yyyy-MM-dd" Style="max-width: 11rem" />
-                <MudDatePicker @bind-Date="periodTo" Label="Till (ankomstdag)" DateFormat="yyyy-MM-dd" Style="max-width: 11rem" />
+                <div class="fs-date"><MudDatePicker @bind-Date="periodFrom" Label="Ankomst från" DateFormat="yyyy-MM-dd" /></div>
+                <div class="fs-date"><MudDatePicker @bind-Date="periodTo" Label="Ankomst till" DateFormat="yyyy-MM-dd" /></div>
                 <MudButtonGroup Variant="Variant.Text" Size="Size.Small">
                     <MudButton OnClick="NextWeek">Nästa vecka</MudButton>
                     <MudButton OnClick="NextMonth">Nästa månad</MudButton>
                     <MudButton OnClick="WholeYear">Hela @offerYear</MudButton>
                 </MudButtonGroup>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy || periodFrom is null || periodTo is null" OnClick="OfferAssociationAsync">Lägg ut föreningens veckor</MudButton>
             </MudStack>
+            <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap" Spacing="3" Class="mt-2">
+                <MudSelect T="OfferSearchOwners" @bind-Value="searchOwners" Label="Veckor" Style="min-width: 13rem">
+                    <MudSelectItem Value="OfferSearchOwners.Association">Föreningens egna veckor</MudSelectItem>
+                    <MudSelectItem Value="OfferSearchOwners.Members">Medlemmarnas veckor</MudSelectItem>
+                    <MudSelectItem Value="OfferSearchOwners.All">Alla veckor</MudSelectItem>
+                </MudSelect>
+                <MudNumericField T="int?" @bind-Value="searchHouse" Label="Stuga (alla om tomt)" Min="1" Max="200" Clearable="true" Style="max-width: 11rem" />
+                <MudTextField @bind-Value="searchOwner" Label="Ägare (namn eller medlemsnr)" Clearable="true" Style="min-width: 14rem"
+                              OnKeyUp="@(e => e.Key == "Enter" ? SearchAsync() : Task.CompletedTask)" Immediate="true" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search"
+                           Disabled="busy || periodFrom is null || periodTo is null" OnClick="SearchAsync">Sök</MudButton>
+            </MudStack>
+            @if (found is not null)
+            {
+                <MudDivider Class="my-3" />
+                @if (found.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Sökningen gav inga veckor.</MudAlert>
+                }
+                else
+                {
+                    var free = found.Count(f => f.CanOffer);
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3" Class="mb-2">
+                        <MudText Typo="Typo.body2">
+                            @Plural(found.Count, "vecka", "veckor") hittades, @free kan läggas ut.@(found.Count >= RentalService.MaxSearchRows ? " Visar de första; gör sökningen snävare." : "")
+                        </MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" Disabled="free == 0" OnClick="SelectAll">Markera alla lediga</MudButton>
+                        <MudButton Size="Size.Small" Disabled="selected.Count == 0" OnClick="() => selected.Clear()">Avmarkera</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sell"
+                                   Disabled="busy || selected.Count == 0" OnClick="OfferSelectedAsync">Lägg ut valda (@selected.Count)</MudButton>
+                    </MudStack>
+                    <MudTable T="OfferCandidate" Items="found" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0" RowsPerPage="50"
+                              OnRowClick="@(e => Toggle(e.Item))" RowClass="cursor-pointer">
+                        <HeaderContent>
+                            <MudTh Style="width: 3rem">
+                                <MudCheckBox T="bool" Value="free > 0 && selected.Count == free" ValueChanged="AllChanged" Disabled="free == 0" Size="Size.Small" />
+                            </MudTh>
+                            <MudTh>Vecka</MudTh><MudTh>Stuga</MudTh><MudTh>Ägare</MudTh><MudTh>Status</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>
+                                <div @onclick:stopPropagation="true">
+                                    <MudCheckBox T="bool" Value="selected.Contains(context.Key)" Disabled="!context.CanOffer" Size="Size.Small"
+                                                 ValueChanged="v => Toggle(context)" />
+                                </div>
+                            </MudTd>
+                            <MudTd DataLabel="Vecka">Vecka @context.WeekNumber, @context.Year<div class="mud-text-secondary" style="font-size:.85rem">@RentalText.Dates(context.Year, context.WeekNumber)</div></MudTd>
+                            <MudTd DataLabel="Stuga">@context.House</MudTd>
+                            <MudTd DataLabel="Ägare">
+                                @if (context.OwnerMemberId is int mid)
+                                {
+                                    <span @onclick:stopPropagation="true"><MudLink Href="@($"admin/medlemmar/{mid}")" Typo="Typo.body2">@context.Owners</MudLink></span>
+                                }
+                                else { @context.Owners }
+                            </MudTd>
+                            <MudTd DataLabel="Status">
+                                @if (context.Blocked is string why)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@why</MudChip>
+                                }
+                                else
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Ledig</MudChip>
+                                }
+                            </MudTd>
+                        </RowTemplate>
+                        <PagerContent><MudTablePager RowsPerPageString="Rader per sida:" PageSizeOptions="new[] { 25, 50, 100, 500 }" /></PagerContent>
+                    </MudTable>
+                }
+            }
         </MudPaper>
         @if (offers is null)
         {
@@ -407,34 +477,66 @@
         periodTo = ArrivalService.DatesOf(offerYear, ArrivalService.WeeksIn(offerYear)).Start.ToDateTime(TimeOnly.MinValue);
     }
 
-    private async Task OfferAssociationAsync()
+    private OfferSearchOwners searchOwners = OfferSearchOwners.Association;
+    private int? searchHouse;
+    private string? searchOwner;
+    private List<OfferCandidate>? found;
+    private readonly HashSet<string> selected = [];
+
+    private async Task SearchAsync()
     {
         if (periodFrom is not DateTime f || periodTo is not DateTime t) return;
         var from = DateOnly.FromDateTime(f);
         var to = DateOnly.FromDateTime(t);
         if (to < from) { Snackbar.Add("Till-datumet ska vara efter från-datumet.", Severity.Error); return; }
-        var period = $"{from:yyyy-MM-dd} – {to:yyyy-MM-dd}";
-        List<(ShareWeek Week, int Year, DateOnly Start)> toOffer;
-        await using (var check = await Data.OpenAsync())
-            toOffer = await RentalService.AssociationWeeksToOfferAsync(check, from, to, ArrivalText.Today());
-        if (toOffer.Count == 0)
-        {
-            Snackbar.Add($"Inga av föreningens veckor med ankomst {period} att lägga ut. De är redan utlagda, uthyrda, har anmäld ankomst eller har börjat.", Severity.Info);
-            return;
-        }
-        if (!await Dialogs.ConfirmAsync("Lägg ut föreningens veckor",
-                $"{Plural(toOffer.Count, "vecka", "veckor")} av föreningens egna veckor (kategori 22) med ankomst {period} läggs ut och syns direkt "
-                + "för alla på sidan Hyr en vecka. Veckor som redan är utlagda, uthyrda eller har anmäld ankomst hoppas över.",
-                $"Lägg ut {Plural(toOffer.Count, "vecka", "veckor")}",
-                toOffer.Select(w => $"Stuga {w.Week.House}, vecka {w.Week.WeekNumber} {w.Year} ({RentalText.Dates(w.Year, w.Week.WeekNumber)})"))) return;
         busy = true;
         try
         {
             await using var db = await Data.OpenAsync();
-            var n = await RentalService.OfferAssociationWeeksAsync(db, from, to, await MeAsync(), ArrivalText.Today());
-            Snackbar.Add(n == 0 ? $"Inga fler av föreningens veckor {period} att lägga ut." : $"{Plural(n, "vecka", "veckor")} av föreningens är utlagda.",
-                         n == 0 ? Severity.Info : Severity.Success);
+            found = await RentalService.SearchWeeksAsync(db, new OfferSearch(from, to, searchHouse, searchOwner, searchOwners), ArrivalText.Today());
+            selected.Clear();
+        }
+        finally { busy = false; }
+    }
+
+    private void Toggle(OfferCandidate w)
+    {
+        if (!w.CanOffer) return;
+        if (!selected.Add(w.Key)) selected.Remove(w.Key);
+    }
+
+    private void SelectAll()
+    {
+        foreach (var w in found ?? []) if (w.CanOffer) selected.Add(w.Key);
+    }
+
+    private void AllChanged(bool all)
+    {
+        if (all) SelectAll(); else selected.Clear();
+    }
+
+    private async Task OfferSelectedAsync()
+    {
+        var chosen = (found ?? []).Where(w => w.CanOffer && selected.Contains(w.Key)).ToList();
+        if (chosen.Count == 0) return;
+        var members = chosen.Count(w => !w.AssociationWeek);
+        if (!await Dialogs.ConfirmAsync("Lägg ut valda veckor",
+                $"{Plural(chosen.Count, "vecka", "veckor")} läggs ut och syns direkt för alla på sidan Hyr en vecka, där vem som helst kan anmäla intresse."
+                + (members > 0 ? $" {Plural(members, "av dem är en medlems vecka", "av dem är medlemmars veckor")} och läggs ut åt ägaren." : ""),
+                $"Lägg ut {Plural(chosen.Count, "vecka", "veckor")}",
+                chosen.Select(w => $"Stuga {w.House}, vecka {w.WeekNumber} {w.Year} ({RentalText.Dates(w.Year, w.WeekNumber)}) – {w.Owners}"))) return;
+        busy = true;
+        try
+        {
+            int n;
+            await using (var db = await Data.OpenAsync()) n = await RentalService.OfferWeeksAsync(db, chosen, await MeAsync(), ArrivalText.Today());
+            var skipped = chosen.Count - n;
+            Snackbar.Add($"{Plural(n, "vecka", "veckor")} {(n == 1 ? "är utlagd" : "är utlagda")} och syns på Hyr en vecka."
+                         + (skipped > 0 ? $" {skipped} hoppades över eftersom de hade blivit upptagna." : ""),
+                         n == 0 ? Severity.Warning : Severity.Success);
+            busy = false;
             await LoadAsync();
+            await SearchAsync();
         }
         finally { busy = false; }
     }
