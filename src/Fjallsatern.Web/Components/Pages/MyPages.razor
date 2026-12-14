@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.Member)]
 @inject MemberData Data
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject ArrivalService Arrivals
 @inject AuthenticationStateProvider Auth
 @inject ArrivalNotifier Notifier
@@ -273,6 +274,11 @@ else
     private async Task Offer(MyWeek week)
     {
         if (!canEdit) return;
+        if (!await Dialogs.ConfirmAsync("Hyr ut veckan",
+                $"Du ger föreningen i uppdrag att hyra ut stuga {week.House}, vecka {week.WeekNumber} {week.Year} ({RentalText.Dates(week.Year, week.WeekNumber)}). "
+                + "Veckan syns direkt för alla på sidan Hyr en vecka. När föreningen har godkänt en hyresgäst är veckan uthyrd och du kan "
+                + "inte längre använda den eller göra ankomstanmälan. Du kan ta tillbaka veckan så länge den inte är uthyrd.",
+                "Lägg ut veckan")) return;
         savingWeek = true;
         try
         {
@@ -292,6 +298,9 @@ else
     private async Task WithdrawOffer(MyWeek week, int offerId)
     {
         if (!canEdit) return;
+        if (!await Dialogs.ConfirmAsync("Ta tillbaka från uthyrning",
+                $"Stuga {week.House}, vecka {week.WeekNumber} {week.Year} tas bort från sidan Hyr en vecka och föreningen hyr inte ut den.",
+                "Ta tillbaka")) return;
         savingWeek = true;
         try
         {

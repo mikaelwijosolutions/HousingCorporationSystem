@@ -283,10 +283,10 @@ else
     {
         var chosen = pending.Where(c => selected.Contains(c.Id)).ToList();
         var conflicts = chosen.Count(c => c.Conflict);
-        var ok = await Dialogs.ShowMessageBoxAsync("Godkänn markerade",
-            $"{chosen.Count} ändringar förs in i appen" + (conflicts > 0 ? $", varav {conflicts} skriver över ändringar som gjorts i appen" : "") + ".",
-            yesText: "Godkänn", cancelText: "Avbryt");
-        if (ok != true) return;
+        if (!await Dialogs.ConfirmAsync("Godkänn markerade",
+                $"{chosen.Count} ändringar från Access förs in i appen" + (conflicts > 0 ? $", varav {conflicts} skriver över ändringar som gjorts i appen" : "") + ".",
+                $"Godkänn {chosen.Count}",
+                warning: conflicts > 0 ? "Ändringar som gjorts i appen skrivs över och kan inte tas tillbaka härifrån." : null)) return;
         await ApplyAsync(chosen);
     }
 
@@ -334,7 +334,14 @@ else
 
     private Task RejectOneAsync(AccessChange change) => RejectAsync([change]);
 
-    private Task RejectSelectedAsync() => RejectAsync(pending.Where(c => selected.Contains(c.Id)).ToList());
+    private async Task RejectSelectedAsync()
+    {
+        var chosen = pending.Where(c => selected.Contains(c.Id)).ToList();
+        if (!await Dialogs.ConfirmAsync("Avvisa markerade",
+                $"{chosen.Count} ändringar från Access avvisas och appens uppgifter behålls. De visas inte igen förrän posten ändras i Access på nytt.",
+                $"Avvisa {chosen.Count}", destructive: true)) return;
+        await RejectAsync(chosen);
+    }
 
     private async Task RejectAsync(List<AccessChange> batch)
     {

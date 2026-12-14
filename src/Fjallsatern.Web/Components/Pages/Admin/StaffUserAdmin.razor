@@ -317,6 +317,10 @@
 
     private async Task Unlink(StaffUsers.StaffUser u)
     {
+        if (!await Dialogs.ConfirmAsync("Koppla loss från andelsägare",
+                $"Inloggningen {u.Email} kopplas loss från andelsägaren. Personen ser då inte längre andelsägarens uppgifter, veckor eller affärer på Mina sidor. "
+                + "Medlemsuppgifterna och andelarna påverkas inte.",
+                "Koppla loss", destructive: true)) return;
         Report(await Staff.LinkMemberAsync(u.Id, null), $"{u.Email} är inte längre kopplad till en andelsägare.");
         await Load();
     }
@@ -329,16 +333,18 @@
 
     private async Task Delete(StaffUsers.StaffUser u)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("Ta bort användare",
-            $"Ta bort inloggningen {u.Email}? Medlemsuppgifter och andelar påverkas inte, bara kontot tas bort. Det går inte att ångra.",
-            yesText: "Ta bort", cancelText: "Avbryt");
-        if (ok != true) return;
+        if (!await Dialogs.ConfirmAsync("Ta bort användare",
+                $"Inloggningen {u.Email} tas bort. Medlemsuppgifter och andelar påverkas inte, bara kontot.",
+                "Ta bort", warning: "Det går inte att ångra.", destructive: true)) return;
         Report(await Staff.DeleteAsync(u.Id), $"{u.Email} är borttagen.");
         await Load();
     }
 
     private async Task ToggleLock(StaffUsers.StaffUser u)
     {
+        if (!u.Locked && !await Dialogs.ConfirmAsync("Spärra användare",
+                $"{u.Email} kan inte logga in förrän kontot låses upp igen. Medlemsuppgifterna och andelarna påverkas inte.",
+                "Spärra", destructive: true)) return;
         Report(await Staff.SetLockedAsync(u.Id, !u.Locked), u.Locked ? $"{u.Email} är upplåst." : $"{u.Email} är spärrad.");
         await Load();
     }

@@ -8,6 +8,7 @@
 @inject AuthenticationStateProvider Auth
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 
 <PageTitle>Uthyrning</PageTitle>
 
@@ -217,7 +218,7 @@
                     <MudTd>
                         @if (context.Offer.Status == RentalOfferStatus.Open)
                         {
-                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="busy" OnClick="() => WithdrawAsync(context.Offer.Id)">Ta bort</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="busy" OnClick="() => WithdrawAsync(context)">Ta bort</MudButton>
                         }
                     </MudTd>
                 </RowTemplate>
@@ -291,6 +292,16 @@
 
     private async Task ApproveAsync(RentalRequestRow row, DecisionModel d)
     {
+        var weeks = row.Weeks.Where(w => d.Weeks.Contains(w.Week.Id))
+            .Select(w => $"Stuga {w.House}, vecka {w.WeekNumber} {w.Week.Year} ({RentalText.Dates(w.Week.Year, w.WeekNumber)})").ToList();
+        var rest = row.Weeks.Count - weeks.Count;
+        var name = $"{row.Request.FirstName} {row.Request.LastName}".Trim();
+        if (!await Dialogs.ConfirmAsync("Godkänn uthyrning",
+                $"{name} får hyra {Plural(weeks.Count, "vecka", "veckor")} och får ett e-postmeddelande med beskedet"
+                + (d.Fee is { } fee ? $", avgiften {fee:N0} kr" : "") + " och betalningsuppgifterna."
+                + (rest > 0 ? $" {Plural(rest, "vecka", "veckor")} i ärendet avböjs." : "")
+                + " Veckorna försvinner från Hyr en vecka och syns på personens Mina sidor.",
+                "Godkänn och skicka besked", weeks)) return;
         busy = true;
         try
         {
@@ -305,6 +316,11 @@
 
     private async Task DeclineAsync(RentalRequestRow row, DecisionModel d)
     {
+        var name = $"{row.Request.FirstName} {row.Request.LastName}".Trim();
+        if (!await Dialogs.ConfirmAsync("Avböj intresseanmälan",
+                $"Hela ärende {row.Request.Id} från {name} ({Plural(row.Weeks.Count, "vecka", "veckor")}) avböjs och {name} får ett e-postmeddelande om det."
+                + (string.IsNullOrWhiteSpace(d.Note) ? " Inget meddelande är ifyllt, så beskedet går ut utan förklaring." : ""),
+                "Avböj och skicka besked", destructive: true)) return;
         busy = true;
         try
         {
@@ -330,12 +346,17 @@
 
     private async Task OfferOneAsync()
     {
+        int? id;
+        await using (var check = await Data.OpenAsync()) id = await RentalService.FindShareWeekAsync(check, offerHouse, offerWeek);
+        if (id is null) { Snackbar.Add($"Stuga {offerHouse} har ingen vecka {offerWeek} i registret.", Severity.Error); return; }
+        if (!await Dialogs.ConfirmAsync("Lägg ut vecka för uthyrning",
+                $"Stuga {offerHouse}, vecka {offerWeek} {offerYear} ({RentalText.Dates(offerYear, offerWeek)}) läggs ut och syns direkt "
+                + "för alla på sidan Hyr en vecka, där vem som helst kan anmäla intresse.",
+                "Lägg ut veckan")) return;
         busy = true;
         try
         {
             await using var db = await Data.OpenAsync();
-            var id = await RentalService.FindShareWeekAsync(db, offerHouse, offerWeek);
-            if (id is null) { Snackbar.Add($"Stuga {offerHouse} har ingen vecka {offerWeek} i registret.", Severity.Error); return; }
             await RentalService.OfferAsync(db, id.Value, offerYear, offerNote, await MeAsync(), ArrivalText.Today());
             Snackbar.Add($"Stuga {offerHouse} vecka {offerWeek} {offerYear} är utlagd och syns på Hyr en vecka.", Severity.Success);
             offerNote = null;
@@ -347,6 +368,20 @@
 
     private async Task OfferAssociationAsync()
     {
+        var year = offerYear;
+        List<ShareWeek> toOffer;
+        await using (var check = await Data.OpenAsync())
+            toOffer = await RentalService.AssociationWeeksToOfferAsync(check, year, ArrivalText.Today());
+        if (toOffer.Count == 0)
+        {
+            Snackbar.Add($"Inga fler av föreningens veckor {year} att lägga ut. De är redan utlagda, uthyrda, har anmäld ankomst eller har börjat.", Severity.Info);
+            return;
+        }
+        if (!await Dialogs.ConfirmAsync($"Lägg ut föreningens veckor {year}",
+                $"{Plural(toOffer.Count, "vecka", "veckor")} av föreningens egna veckor (kategori 22) för {year} läggs ut och syns direkt "
+                + "för alla på sidan Hyr en vecka. Veckor som redan är utlagda, uthyrda eller har anmäld ankomst hoppas över.",
+                $"Lägg ut {Plural(toOffer.Count, "vecka", "veckor")}",
+                toOffer.Select(w => $"Stuga {w.House}, vecka {w.WeekNumber} ({RentalText.Dates(year, w.WeekNumber)})"))) return;
         busy = true;
         try
         {
@@ -359,18 +394,24 @@
         finally { busy = false; }
     }
 
-    private async Task WithdrawAsync(int offerId)
+    private async Task WithdrawAsync(RentalOfferRow row)
     {
+        if (!await Dialogs.ConfirmAsync("Ta bort från uthyrning",
+                $"Stuga {row.House}, vecka {row.WeekNumber} {row.Offer.Year} tas bort från sidan Hyr en vecka. "
+                + "Intresseanmälningar som redan har kommit in ligger kvar under Intresseanmälningar.",
+                "Ta bort", destructive: true)) return;
         busy = true;
         try
         {
-            await using (var db = await Data.OpenAsync()) await RentalService.WithdrawOfferAsync(db, offerId);
+            await using (var db = await Data.OpenAsync()) await RentalService.WithdrawOfferAsync(db, row.Offer.Id);
             Snackbar.Add("Veckan är borttagen från uthyrningen.", Severity.Info);
             await LoadAsync();
         }
         catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { busy = false; }
     }
+
+    private static string Plural(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
     private void OnInboxChanged() => _ = InvokeAsync(async () =>
     {

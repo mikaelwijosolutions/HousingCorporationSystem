@@ -468,28 +468,39 @@ public static class RentalService
     public static async Task<int> OfferAssociationWeeksAsync(AppDbContext db, int year, string offeredBy, DateOnly today,
                                                              CancellationToken ct = default)
     {
+        var weeks = await AssociationWeeksToOfferAsync(db, year, today, ct);
+        var now = DateTime.UtcNow;
+        foreach (var w in weeks)
+        {
+            db.RentalOffers.Add(new RentalOffer
+            {
+                ShareWeekId = w.Id, ShareId = w.ShareId, Year = year, OfferedBy = Cut(offeredBy, 130),
+                Note = "Föreningens vecka", Status = RentalOfferStatus.Open, CreatedAtUtc = now,
+            });
+        }
+        await db.SaveChangesAsync(ct);
+        return weeks.Count;
+    }
+
+    /// <summary>
+    /// The association's house-weeks that <see cref="OfferAssociationWeeksAsync"/> would put out for this year: not started,
+    /// not already open, rented or with a registered arrival. Used to show the administrator what will happen first.
+    /// </summary>
+    public static async Task<List<ShareWeek>> AssociationWeeksToOfferAsync(AppDbContext db, int year, DateOnly today,
+                                                                          CancellationToken ct = default)
+    {
         RequireStaff(db);
         var shares = await AssociationShareIdsAsync(db, ct);
         var weeks = await db.ShareWeeks.AsNoTracking().Where(w => shares.Contains(w.ShareId)).ToListAsync(ct);
         var busy = await TakenAsync(db, [year], ct);
         var open = (await db.RentalOffers.Where(o => o.Year == year && o.Status == RentalOfferStatus.Open)
             .Select(o => o.ShareWeekId).ToListAsync(ct)).ToHashSet();
-        var now = DateTime.UtcNow;
-        var added = 0;
-        foreach (var w in weeks)
-        {
-            if (w.WeekNumber < 1 || w.WeekNumber > ArrivalService.WeeksIn(year)) continue;
-            if (ArrivalService.DatesOf(year, w.WeekNumber).Start <= today) continue;
-            if (open.Contains(w.Id) || busy.Contains((w.Id, year))) continue;
-            db.RentalOffers.Add(new RentalOffer
-            {
-                ShareWeekId = w.Id, ShareId = w.ShareId, Year = year, OfferedBy = Cut(offeredBy, 130),
-                Note = "Föreningens vecka", Status = RentalOfferStatus.Open, CreatedAtUtc = now,
-            });
-            added++;
-        }
-        await db.SaveChangesAsync(ct);
-        return added;
+        return weeks
+            .Where(w => w.WeekNumber >= 1 && w.WeekNumber <= ArrivalService.WeeksIn(year))
+            .Where(w => ArrivalService.DatesOf(year, w.WeekNumber).Start > today)
+            .Where(w => !open.Contains(w.Id) && !busy.Contains((w.Id, year)))
+            .OrderBy(w => w.WeekNumber).ThenBy(w => w.House)
+            .ToList();
     }
 
     /// <summary>The house-week with this house and week number, for an administrator putting a week out by hand.</summary>

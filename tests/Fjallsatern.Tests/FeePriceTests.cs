@@ -24,6 +24,18 @@ public class FeePriceTests
     }
 
     [Fact]
+    public async Task Count_to_generate_matches_what_is_created()
+    {
+        using var t = new TestDb();
+        await using var db = await t.Factory.CreateAsync(DataScope.Staff);
+        var invoices = new InvoiceService();
+        var expected = await invoices.CountToGenerateAsync(db, 2026);
+        Assert.True(expected > 0);
+        Assert.Equal(expected, await invoices.GenerateAsync(db, 2026));
+        Assert.Equal(0, await invoices.CountToGenerateAsync(db, 2026));
+    }
+
+    [Fact]
     public async Task Recalculating_changes_only_unpaid_invoices()
     {
         using var t = new TestDb();

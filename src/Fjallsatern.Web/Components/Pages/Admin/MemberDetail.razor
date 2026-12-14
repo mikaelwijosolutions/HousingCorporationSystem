@@ -345,9 +345,9 @@ else
     private async Task UnlinkSpiris()
     {
         if (member is null) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("Ta bort kopplingen", "Ta bort kopplingen till kunden i Spiris? Kunden i Spiris påverkas inte.",
-                                                   yesText: "Ta bort", cancelText: "Avbryt");
-        if (ok != true) return;
+        if (!await Dialogs.ConfirmAsync("Ta bort kopplingen",
+                $"Kopplingen mellan {member.FullName} och kund {member.SpirisCustomerNumber} i Spiris tas bort. Kunden i Spiris påverkas inte.",
+                "Ta bort", destructive: true)) return;
         busy = true;
         try
         {
@@ -476,6 +476,12 @@ else
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         if (!Roles.IsAdministrator(user.IsInRole)) return;
         var items = sellSelected.Select(id => (id, sellSamePrice ? sellPrice : sellPrices.GetValueOrDefault(id))).ToList();
+        var details = member.Ownerships.Where(o => o.ShareId is int sid && sellSelected.Contains(sid))
+            .Select(o => $"Andel {o.SearchCode}, stuga {o.Share?.House}: {(sellSamePrice ? sellPrice : sellPrices.GetValueOrDefault(o.ShareId!.Value)) ?? "inget pris angivet"}");
+        if (!await Dialogs.ConfirmAsync("Lägg ut till försäljning",
+                $"{(items.Count == 1 ? "1 andel" : $"{items.Count} andelar")} som {member.FullName} äger läggs ut till salu och syns direkt för alla medlemmar "
+                + "under Andelar till salu. Ingenting överlåts förrän ägaren har accepterat en köpare och båda har bekräftat att affären är klar.",
+                items.Count == 1 ? "Lägg ut andelen" : $"Lägg ut {items.Count} andelar", details)) return;
         busy = true;
         try
         {
@@ -549,6 +555,13 @@ else
         if (!Roles.IsAdministrator(user.IsInRole)) return;
         coOwner.ExistingMemberId = coOwnerExisting ? coOwnerPick?.Id : null;
         if (coOwnerExisting && coOwner.ExistingMemberId is null) return;
+        var who = coOwnerExisting ? coOwnerPick?.ToString() : $"{coOwner.FirstName} {coOwner.LastName}".Trim();
+        var code = member?.Ownerships.FirstOrDefault(o => o.ShareId == shareId)?.SearchCode;
+        if (!await Dialogs.ConfirmAsync("Lägg till delägare",
+                $"{who} blir medägare (kategori 12) till andel {code}"
+                + (coOwnerExisting ? "." : " och läggs upp som ny medlem i registret.")
+                + " Ändringen loggas i andelsloggen.",
+                "Lägg till delägare")) return;
         busy = true;
         try
         {
