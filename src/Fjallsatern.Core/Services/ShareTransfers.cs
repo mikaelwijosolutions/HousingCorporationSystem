@@ -227,6 +227,11 @@ public static partial class ShareTransfers
             }
         }
 
+        // Open rental offers were the old owner's: take them down. Approved rentals stay with the renter.
+        var withdrawn = await RentalService.WithdrawOffersOnTransferAsync(db, share.Id, ct);
+        if (withdrawn.Count > 0)
+            await ShareLog.AddAsync(db, actor ?? new ShareActor(recordedBy, true), share.Id, "rental.withdrawn",
+                $"Uthyrningsuppdrag borttagna vid överlåtelsen: {string.Join(", ", withdrawn)}", buyer.Id, ct: ct);
         await ShareLog.AddAsync(db, actor ?? new ShareActor(recordedBy, true), share.Id, "transfer",
             $"Överläts från {string.Join(", ", leavers.Select(o => o.Member?.FullName))} till {buyer.FullName}"
             + $" ({(int)req.BuyerCategory}), tillträde {date:yyyy-MM-dd}, pris: {priceText ?? "ej angivet"}", buyer.Id, ct: ct);
