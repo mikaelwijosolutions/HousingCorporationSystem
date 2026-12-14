@@ -306,6 +306,7 @@ else
             </MudPaper>
         </MudItem>
     </MudGrid>
+    <MemberRentalCard MemberId="member.Id" MemberName="@member.FullName" />
     <MemberTransfers MemberId="member.Id" />
     <MemberChangeLog MemberId="member.Id" @key="logVersion" />
 }
