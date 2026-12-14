@@ -6,6 +6,7 @@
 @inject ILogger<ShareTransfer> Logger
 @inject AuthenticationStateProvider Auth
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject NavigationManager Nav
 
 <PageTitle>Sälj eller överlåt andel</PageTitle>
@@ -202,6 +203,22 @@ else
         req.BuyerMemberId = buyerExisting ? buyerPick?.Id : null;
         if (buyerExisting && req.BuyerMemberId is null) return;
         req.TransferredOn = date is DateTime d ? DateOnly.FromDateTime(d) : null;
+        if (share is null) return;
+        var leaving = share.Ownerships.Where(o => req.LeavingMemberIds.Contains(o.MemberId))
+            .Select(o => $"Lämnar: {o.Member?.FullName} ({o.Member?.MemberCode}), {CategoryLabel(o.Category)}").ToList();
+        var staying = share.Ownerships.Where(o => !req.LeavingMemberIds.Contains(o.MemberId))
+            .Select(o => $"Står kvar: {o.Member?.FullName} ({o.Member?.MemberCode}), {CategoryLabel(o.Category)}");
+        var buyer = buyerExisting ? buyerPick?.ToString() : $"{req.FirstName} {req.LastName}".Trim() + " (ny medlem)";
+        var weeks = string.Join(", ", share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w));
+        var pledged = share.Ownerships.Any(o => o.IsPledged && req.LeavingMemberIds.Contains(o.MemberId));
+        if (!await Dialogs.ConfirmAsync("Genomför överlåtelsen",
+                $"Andel {share.SearchCode} (stuga {share.House}, {(share.Weeks.Count == 1 ? "vecka" : "veckor")} {weeks}) överlåts till {buyer} "
+                + $"som {CategoryLabel(req.BuyerCategory)}, tillträde {req.TransferredOn:yyyy-MM-dd}"
+                + (string.IsNullOrWhiteSpace(req.PriceText) ? "." : $", pris {req.PriceText}.")
+                + (req.MarkFormerWhenNoShares ? " Säljare som inte har någon andel kvar blir tidigare medlemmar." : ""),
+                "Genomför överlåtelsen", leaving.Concat(staying),
+                warning: (pledged ? "Andelen är pantsatt och pantsättningen tas bort. " : "")
+                         + "Överlåtelsen registreras direkt i medlemsregistret och kan inte ångras med en knapp.")) return;
         busy = true;
         try
         {

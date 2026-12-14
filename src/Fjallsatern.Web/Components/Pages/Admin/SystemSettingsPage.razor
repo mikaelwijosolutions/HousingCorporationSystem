@@ -4,6 +4,7 @@
 @inject SmtpEmailSender Mail
 @inject AuthenticationStateProvider Auth
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject ILogger<SystemSettingsPage> Logger
 
 <PageTitle>Systeminställningar</PageTitle>
@@ -204,6 +205,9 @@ else
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         if (!Roles.IsAdministrator(user.IsInRole)) return;
+        if (!await Dialogs.ConfirmAsync("Återställ bild",
+                "Den uppladdade bilden tas bort och standardbilden visas igen för alla.",
+                "Återställ", destructive: true)) return;
         uploading = true;
         try
         {

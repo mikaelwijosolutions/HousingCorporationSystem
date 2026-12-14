@@ -5,6 +5,7 @@
 @inject AdminInboxSignal Inbox
 @inject AuthenticationStateProvider Auth
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject ILogger<ChangeRequestsPage> Logger
 
 <PageTitle>Ändringsförfrågningar</PageTitle>
@@ -120,10 +121,27 @@ else
         await LoadAsync();
     }
 
-    private async Task ApplyAsync(int id) => await DecideAsync(id, async (db, who) => await MemberChangeRequests.ApplyAsync(db, id, who),
+    private async Task ApplyAsync(int id)
+    {
+        if (!await Dialogs.ConfirmAsync("Genomför ändringen",
+                $"Ändringen i ärende {id} skrivs in i medlemsregistret direkt och medlemmen ser de nya uppgifterna.",
+                "Genomför")) return;
+        await ApplyConfirmedAsync(id);
+    }
+
+    private async Task ApplyConfirmedAsync(int id) => await DecideAsync(id, async (db, who) => await MemberChangeRequests.ApplyAsync(db, id, who),
                                                                "Ändringen är genomförd.");
 
-    private async Task RejectAsync(int id) => await DecideAsync(id,
+    private async Task RejectAsync(int id)
+    {
+        if (!await Dialogs.ConfirmAsync("Avvisa ändringen",
+                $"Ändringen i ärende {id} avvisas och registret lämnas som det är."
+                + (string.IsNullOrWhiteSpace(rejectNotes.GetValueOrDefault(id)) ? " Ingen förklaring är ifylld." : ""),
+                "Avvisa", destructive: true)) return;
+        await RejectConfirmedAsync(id);
+    }
+
+    private async Task RejectConfirmedAsync(int id) => await DecideAsync(id,
         async (db, who) => await MemberChangeRequests.RejectAsync(db, id, rejectNotes.GetValueOrDefault(id), who), "Ändringen är avvisad.");
 
     private async Task DecideAsync(int id, Func<AppDbContext, string, Task<IReadOnlyList<string>>> action, string done)

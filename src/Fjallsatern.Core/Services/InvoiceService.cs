@@ -11,6 +11,16 @@ public class InvoiceService
     /// ownership in category 11 that is not under investigation, amount = weeks x price per week.
     /// Existing invoices for the year are left alone, so running it twice is safe.
     /// </summary>
+    /// <summary>How many invoices <see cref="GenerateAsync"/> would create for the year, to show before it runs.</summary>
+    public async Task<int> CountToGenerateAsync(AppDbContext db, int year, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) throw new UnauthorizedAccessException("Only staff can generate invoices.");
+        return await db.Ownerships
+            .Where(o => o.Category == OwnerCategory.Invoiced && !o.UnderInvestigation && o.ShareId != null)
+            .Where(o => !o.Invoices.Any(i => i.Year == year))
+            .CountAsync(ct);
+    }
+
     public async Task<int> GenerateAsync(AppDbContext db, int year, CancellationToken ct = default)
     {
         if (!db.Scope.IsStaff) throw new UnauthorizedAccessException("Only staff can generate invoices.");

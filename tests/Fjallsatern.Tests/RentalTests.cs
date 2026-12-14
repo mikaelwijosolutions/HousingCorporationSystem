@@ -41,7 +41,11 @@ public class RentalTests
         anna.Email = "anna@example.se";
         await db.SaveChangesAsync();
         // Only weeks put out for rental are public: put the association's out for 2027.
+        // The preview shown in the confirmation dialog lists exactly the weeks that are then put out.
+        var preview = await RentalService.AssociationWeeksToOfferAsync(db, 2027, Today);
+        Assert.Equal([b.Id, c.Id], preview.Select(w => w.Id));
         Assert.Equal(2, await RentalService.OfferAssociationWeeksAsync(db, 2027, "admin", Today));
+        Assert.Empty(await RentalService.AssociationWeeksToOfferAsync(db, 2027, Today));
         return (a.Id, b.Id, c.Id);
     }
 

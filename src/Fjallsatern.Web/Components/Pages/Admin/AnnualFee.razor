@@ -3,6 +3,7 @@
 @inject MemberData Data
 @inject InvoiceService Invoices
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject AuthenticationStateProvider Auth
 @inject IAuthorizationService Authz
 
@@ -195,6 +196,10 @@
     {
         if (!canWrite) return;
         if (newPrice < 0) { Snackbar.Add("Priset kan inte vara negativt.", Severity.Warning); return; }
+        if (!await Dialogs.ConfirmAsync("Ändra veckopris",
+                $"Veckopriset blir {newPrice:N0} kr för {fromYear} och alla senare år. "
+                + (recalculateUnpaid ? "Obetalda fakturor för de åren räknas om med det nya priset." : "Fakturor som redan är skapade ändras inte."),
+                "Ändra priset")) return;
         await using var db = await Data.OpenAsync();
         var result = await Invoices.ChangePricePerWeekAsync(db, fromYear, newPrice, recalculateUnpaid);
         var msg = $"Veckopriset är nu {newPrice:N0} kr från {fromYear}.";
@@ -218,6 +223,13 @@
     private async Task Generate()
     {
         if (!canWrite) return;
+        int count;
+        await using (var check = await Data.OpenAsync()) count = await Invoices.CountToGenerateAsync(check, year);
+        if (count == 0) { Snackbar.Add($"Alla fakturor för {year} är redan skapade.", Severity.Info); return; }
+        if (!await Dialogs.ConfirmAsync($"Skapa fakturor för {year}",
+                $"Parametrarna sparas och {count} nya fakturor skapas för {year}, en per huvudägare (kategori 11) som inte redan har en faktura för året. "
+                + "Fakturor som redan finns ändras inte.",
+                $"Skapa {count} fakturor")) return;
         await SaveFee();
         await using var db = await Data.OpenAsync();
         var created = await Invoices.GenerateAsync(db, year);

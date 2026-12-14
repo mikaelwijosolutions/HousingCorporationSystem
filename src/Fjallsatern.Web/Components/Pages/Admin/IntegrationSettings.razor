@@ -5,6 +5,7 @@
 @inject SpirisClient Spiris
 @inject SpirisMembers SpirisLinks
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider Auth
 @inject ILogger<IntegrationSettings> Logger
@@ -150,6 +151,10 @@ else
 
     private async Task LinkMembers()
     {
+        if (!await Dialogs.ConfirmAsync("Koppla medlemmar till Spiris",
+                "Medlemmar som inte redan är kopplade matchas mot kunderna i Spiris på kundnummer och personnummer, och träffarna kopplas ihop. "
+                + "Kunderna i Spiris ändras inte.",
+                "Koppla")) return;
         busy = true;
         try
         {
@@ -219,6 +224,9 @@ else
 
     private async Task Disconnect()
     {
+        if (!await Dialogs.ConfirmAsync("Koppla från",
+                $"Anslutningen till {info.Name} tas bort och appen kan inte längre hämta eller skicka uppgifter dit förrän någon ansluter igen.",
+                "Koppla från", destructive: true)) return;
         busy = true;
         try
         {
