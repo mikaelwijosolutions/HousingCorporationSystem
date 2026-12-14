@@ -1,0 +1,290 @@
+@* Mina sidor: a huvudägare (11) sees the delägare (12) on their shares, asks the administrators to add or remove one,
+   and invites a delägare to log in (Mikael, 2026-12-14). Adding and removing go to Ändringsförfrågningar first,
+   because ownership is reported (KU55, bostadsrättsregister); the invitation goes out directly. *@
+@using Fjallsatern.Core.Security
+@inject MemberData Data
+@inject IFieldProtector Protector
+@inject StaffUsers Users
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject AdminInboxSignal Inbox
+@inject ILogger<MyCoOwnersCard> Logger
+
+@if (shares is { Count: > 0 })
+{
+    <MudPaper Class="pa-4">
+        <MudText Typo="Typo.h6">Delägare på mina andelar</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+            Som huvudägare kan du lägga till och ta bort delägare. Föreningen godkänner ändringen innan den gäller.
+            Delägare kan logga in med BankID, eller med e-post och lösenord om du skickar en inbjudan.
+        </MudText>
+
+        @foreach (var s in shares)
+        {
+            <div class="mb-4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Stuga @s.House</b>, vecka @string.Join(", ", s.Weeks)</MudText>
+                    <MudSpacer />
+                    @if (canEdit && addFor != s.ShareId)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
+                                   OnClick="() => StartAdd(s.ShareId)">Lägg till delägare</MudButton>
+                    }
+                </MudStack>
+
+                @if (s.CoOwners.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Inga delägare.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0">
+                        <thead><tr><th>Delägare</th><th>Inloggning</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var c in s.CoOwners)
+                            {
+                                var removing = s.Requests.Any(r => r.Status == ChangeRequestStatus.Pending && r.Kind == CoOwnerChangeKind.Remove && r.CoOwnerMemberId == c.MemberId);
+                                <tr>
+                                    <td>@c.Name</td>
+                                    <td>
+                                        @if (c.HasLogin)
+                                        {
+                                            <span>E-post@(c.Email is null ? "" : $" ({c.Email})")</span>
+                                        }
+                                        @if (c.CanUseBankId)
+                                        {
+                                            <span>@(c.HasLogin ? " och BankID" : "BankID")</span>
+                                        }
+                                        @if (!c.HasLogin && !c.CanUseBankId)
+                                        {
+                                            <span class="mud-text-secondary">Ingen</span>
+                                        }
+                                    </td>
+                                    <td style="text-align:right">
+                                        @if (removing)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Borttag väntar på godkännande</MudChip>
+                                        }
+                                        else if (canEdit)
+                                        {
+                                            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AriaLabel="Åtgärder" Dense="true">
+                                                <MudMenuItem Icon="@Icons.Material.Outlined.Send" OnClick="() => StartInvite(c)">
+                                                    @(c.HasLogin ? "Skicka inbjudan igen" : "Skicka inbjudan att logga in")
+                                                </MudMenuItem>
+                                                <MudMenuItem Icon="@Icons.Material.Outlined.PersonRemove" OnClick="() => RequestRemove(s, c)">Ta bort som delägare</MudMenuItem>
+                                            </MudMenu>
+                                        }
+                                    </td>
+                                </tr>
+                                @if (inviteFor == c.MemberId)
+                                {
+                                    <tr>
+                                        <td colspan="3">
+                                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="py-2">
+                                                @if (c.HasLogin)
+                                                {
+                                                    <MudText Typo="Typo.body2">En ny länk för att välja lösenord skickas till @c.Email.</MudText>
+                                                }
+                                                else
+                                                {
+                                                    <MudTextField T="string" @bind-Value="inviteEmail" Label="Delägarens e-post" InputType="InputType.Email"
+                                                                  MaxLength="100" Margin="Margin.Dense" Style="min-width:260px" />
+                                                }
+                                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy || (!c.HasLogin && string.IsNullOrWhiteSpace(inviteEmail))"
+                                                           OnClick="() => Invite(c)">Skicka inbjudan</MudButton>
+                                                <MudButton Variant="Variant.Text" OnClick="() => inviteFor = null">Avbryt</MudButton>
+                                            </MudStack>
+                                            @if (inviteLink is not null)
+                                            {
+                                                <MudAlert Severity="Severity.Warning" Dense="true">
+                                                    E-post kunde inte skickas. Skicka den här länken till delägaren själv: <code style="word-break:break-all">@inviteLink</code>
+                                                </MudAlert>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+
+                @foreach (var r in s.Requests.Where(r => r.Kind == CoOwnerChangeKind.Add || r.Status != ChangeRequestStatus.Pending))
+                {
+                    <MudAlert Severity="@AlertSeverity(r.Status)" Dense="true" Class="mt-2">
+                        @Describe(r)
+                        @if (r.Status == ChangeRequestStatus.Pending && canEdit)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Class="ml-2" Disabled="busy" OnClick="() => Withdraw(r)">Återkalla</MudButton>
+                        }
+                    </MudAlert>
+                }
+                @foreach (var r in s.Requests.Where(r => r.Kind == CoOwnerChangeKind.Remove && r.Status == ChangeRequestStatus.Pending))
+                {
+                    <MudAlert Severity="MudBlazor.Severity.Info" Dense="true" Class="mt-2">
+                        @Describe(r)
+                        @if (canEdit)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Class="ml-2" Disabled="busy" OnClick="() => Withdraw(r)">Återkalla</MudButton>
+                        }
+                    </MudAlert>
+                }
+
+                @if (addFor == s.ShareId)
+                {
+                    <MudPaper Outlined="true" Class="pa-3 mt-2">
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">Ny delägare</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="add.FirstName" Label="Förnamn" MaxLength="60" Required="true" /></MudItem>
+                            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="add.LastName" Label="Efternamn" MaxLength="60" Required="true" /></MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField T="string" @bind-Value="add.PersonalNumber" Label="Personnummer" Placeholder="ÅÅÅÅMMDD-NNNN" MaxLength="13" Required="true"
+                                              HelperText="Behövs för föreningens rapportering och för inloggning med BankID" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField T="string" @bind-Value="add.Email" Label="E-post" InputType="InputType.Email" MaxLength="100"
+                                              HelperText="Delägaren får en inbjudan att logga in när föreningen har godkänt" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="add.MobilePhone" Label="Mobil" MaxLength="30" /></MudItem>
+                            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="add.StreetAddress" Label="Gatuadress" MaxLength="60" /></MudItem>
+                            <MudItem xs="12" sm="6"><MudTextField T="string" @bind-Value="add.PostalAddress" Label="Postnummer och ort" MaxLength="60" /></MudItem>
+                        </MudGrid>
+                        <MudStack Row="true" Spacing="2" Class="mt-3">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="busy" OnClick="SubmitAdd">Skicka till föreningen</MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="() => addFor = null">Avbryt</MudButton>
+                        </MudStack>
+                    </MudPaper>
+                }
+            </div>
+        }
+    </MudPaper>
+}
+
+@code {
+    /// <summary>Läsa without Skriva: shown, but nothing can be sent.</summary>
+    [Parameter] public bool CanEdit { get; set; }
+    /// <summary>The signed-in member's name, recorded on requests.</summary>
+    [Parameter] public string? MemberName { get; set; }
+
+    private List<OwnedShare>? shares;
+    private bool canEdit => CanEdit;
+    private bool busy;
+    private int? addFor;
+    private CoOwnerRequest add = new();
+    private int? inviteFor;
+    private string? inviteEmail;
+    private string? inviteLink;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await using var db = await Data.OpenOwnAsync();
+        shares = await CoOwnerChangeRequests.MySharesAsync(db);
+    }
+
+    private void StartAdd(int shareId)
+    {
+        addFor = shareId;
+        add = new CoOwnerRequest();
+    }
+
+    private void StartInvite(CoOwnerInfo c)
+    {
+        inviteFor = c.MemberId;
+        inviteEmail = c.Email;
+        inviteLink = null;
+    }
+
+    private string Who => MemberName ?? "Huvudägare";
+
+    private async Task SubmitAdd()
+    {
+        if (addFor is not int shareId) return;
+        await RunAsync(async db => await CoOwnerChangeRequests.SubmitAddAsync(db, Protector, shareId, add, Who),
+            "Tack! Föreningen har fått din begäran och lägger till delägaren när den är godkänd.", () => addFor = null);
+    }
+
+    private async Task RequestRemove(OwnedShare s, CoOwnerInfo c)
+    {
+        if (!await Dialogs.ConfirmAsync("Ta bort delägare",
+                $"{c.Name} tas bort som delägare på stuga {s.House}, vecka {string.Join(", ", s.Weeks)}, när föreningen har godkänt det. "
+                + "Då ser hen inte längre andelen på Mina sidor.", "Skicka till föreningen", destructive: true)) return;
+        await RunAsync(async db => await CoOwnerChangeRequests.SubmitRemoveAsync(db, s.ShareId, c.MemberId, Who),
+            "Föreningen har fått din begäran om att ta bort delägaren.");
+    }
+
+    private async Task Withdraw(CoOwnerChangeRequest r) =>
+        await RunAsync(async db => await CoOwnerChangeRequests.WithdrawAsync(db, r.Id, Who), "Begäran är återkallad.");
+
+    private async Task RunAsync(Func<AppDbContext, Task<IReadOnlyList<string>>> action, string done, Action? after = null)
+    {
+        if (!canEdit) return;
+        busy = true;
+        try
+        {
+            IReadOnlyList<string> errors;
+            await using (var db = await Data.OpenOwnAsync())
+                errors = await action(db);
+            if (errors.Count > 0)
+            {
+                foreach (var e in errors) Snackbar.Add(e, MudBlazor.Severity.Error);
+                return;
+            }
+            Snackbar.Add(done, MudBlazor.Severity.Success);
+            after?.Invoke();
+            Inbox.Notify();
+            await LoadAsync();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Snackbar.Add(ex.Message, MudBlazor.Severity.Error);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Invite(CoOwnerInfo c)
+    {
+        if (!canEdit) return;
+        busy = true;
+        try
+        {
+            var r = await Users.InviteCoOwnerAsync(c.MemberId, inviteEmail, Nav.BaseUri);
+            inviteLink = r.Link;
+            if (r.Sent)
+            {
+                Snackbar.Add($"En inbjudan har skickats till {c.Name}.", MudBlazor.Severity.Success);
+                inviteFor = null;
+            }
+            else if (!r.Result.Succeeded)
+            {
+                Snackbar.Add(string.Join(" ", r.Result.Errors.Select(e => e.Description)), MudBlazor.Severity.Error);
+            }
+            if (r.Result.Succeeded) await LoadAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(ex, "Co-owner invitation failed");
+            Snackbar.Add(ex.Message, MudBlazor.Severity.Error);
+        }
+        finally { busy = false; }
+    }
+
+    private static string Describe(CoOwnerChangeRequest r)
+    {
+        var what = r.Kind == CoOwnerChangeKind.Add ? $"Lägga till {r.FullName} som delägare" : $"Ta bort {r.FullName} som delägare";
+        return r.Status switch
+        {
+            ChangeRequestStatus.Pending => $"{what}: väntar på föreningens godkännande (skickad {ArrivalText.Stockholm(r.RequestedAtUtc)}).",
+            ChangeRequestStatus.Applied => $"{what}: genomfört {ArrivalText.Stockholm(r.DecidedAtUtc ?? r.RequestedAtUtc)}.",
+            _ => $"{what}: avvisat{(r.DecisionNote is null ? "" : $" ({r.DecisionNote})")}.",
+        };
+    }
+
+    private static MudBlazor.Severity AlertSeverity(ChangeRequestStatus s) => s switch
+    {
+        ChangeRequestStatus.Applied => MudBlazor.Severity.Success,
+        ChangeRequestStatus.Rejected => MudBlazor.Severity.Error,
+        _ => MudBlazor.Severity.Info,
+    };
+}
