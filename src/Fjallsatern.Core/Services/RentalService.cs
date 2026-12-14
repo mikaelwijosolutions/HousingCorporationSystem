@@ -422,8 +422,9 @@ public static class RentalService
     /// Puts an owned week out for rental for one year. A member may do it for weeks of shares they own, before the
     /// week starts; staff for any week. Returns the offer id.
     /// </summary>
+    /// <param name="forMemberId">Staff only: the owner the administrator puts the week out for, kept on the offer.</param>
     public static async Task<int> OfferAsync(AppDbContext db, int shareWeekId, int year, string? note, string offeredBy,
-                                             DateOnly today, CancellationToken ct = default)
+                                             DateOnly today, CancellationToken ct = default, int? forMemberId = null)
     {
         var sw = await db.ShareWeeks.SingleOrDefaultAsync(w => w.Id == shareWeekId, ct)
                  ?? throw new InvalidOperationException("Veckan finns inte.");
@@ -431,7 +432,7 @@ public static class RentalService
             throw new InvalidOperationException($"År {year} har ingen vecka {sw.WeekNumber}.");
         if (ArrivalService.DatesOf(year, sw.WeekNumber).Start <= today)
             throw new InvalidOperationException("Veckan har redan börjat.");
-        int? memberId = null;
+        int? memberId = db.Scope.IsStaff ? forMemberId : null;
         if (!db.Scope.IsStaff)
         {
             memberId = db.Scope.MemberId ?? throw new UnauthorizedAccessException("Inte inloggad som medlem.");
