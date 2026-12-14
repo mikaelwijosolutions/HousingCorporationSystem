@@ -45,6 +45,24 @@ public sealed record RentalRequestRow(RentalRequest Request, string MemberCode, 
 public sealed record RentalWeekRow(RentalRequestWeek Week, int House, int WeekNumber, DateOnly Start, DateOnly End,
                                    bool AssociationWeek, string? Conflict);
 
+/// <summary>Which owners' weeks the administrators' search covers.</summary>
+public enum OfferSearchOwners { Association = 0, Members = 1, All = 2 }
+
+/// <summary>Criteria for searching weeks to put out (Uthyrningsuppdrag, Mikael 2026-12-14).</summary>
+public sealed record OfferSearch(DateOnly From, DateOnly To, int? House = null, string? Owner = null,
+                                 OfferSearchOwners Owners = OfferSearchOwners.Association);
+
+/// <summary>
+/// A house-week found by <see cref="RentalService.SearchWeeksAsync"/>. <see cref="Blocked"/> says why it can't be put out
+/// (already out, rented, arrival registered); null when it can.
+/// </summary>
+public sealed record OfferCandidate(int ShareWeekId, int Year, int House, int WeekNumber, DateOnly Start, DateOnly End,
+                                    bool AssociationWeek, string Owners, int? OwnerMemberId, string? Blocked)
+{
+    public string Key => $"{ShareWeekId}:{Year}";
+    public bool CanOffer => Blocked is null;
+}
+
 /// <summary>An owner's open or rented offer, for the administrators.</summary>
 public sealed record RentalOfferRow(RentalOffer Offer, int House, int WeekNumber, DateOnly Start, DateOnly End);
 
@@ -523,6 +541,95 @@ public static class RentalService
                 result.Add((w, y, start));
             }
         return result.OrderBy(x => x.Start).ThenBy(x => x.Week.House).ToList();
+    }
+
+    /// <summary>Most rows a search returns.</summary>
+    public const int MaxSearchRows = 3000;
+
+    /// <summary>
+    /// Searches house-weeks whose stay starts between From and To (and after today), optionally for one cabin and/or
+    /// owners whose name or member number contains <see cref="OfferSearch.Owner"/>. Weeks that can't be put out are
+    /// returned too, with the reason, so the administrator sees everything the search found. Städveckor (category 10)
+    /// are left out. Staff only.
+    /// </summary>
+    public static async Task<List<OfferCandidate>> SearchWeeksAsync(AppDbContext db, OfferSearch q, DateOnly today,
+                                                                    CancellationToken ct = default)
+    {
+        RequireStaff(db);
+        var from = q.From > today ? q.From : today.AddDays(1);
+        if (q.To < from) return [];
+        var owners = await db.Ownerships.IgnoreQueryFilters().AsNoTracking()
+            .Where(o => o.ShareId != null && o.Member!.Status == MemberStatus.Active)
+            .Select(o => new { ShareId = o.ShareId!.Value, o.Category, o.MemberId, o.Member!.FirstName, o.Member.LastName, o.Member.MemberCode })
+            .ToListAsync(ct);
+        var byShare = owners.GroupBy(o => o.ShareId).ToDictionary(g => g.Key, g => g.ToList());
+        var text = Clean(q.Owner)?.ToLowerInvariant();
+
+        var query = db.ShareWeeks.AsNoTracking();
+        if (q.House is int house) query = query.Where(w => w.House == house);
+        var weeks = await query.ToListAsync(ct);
+
+        var y1 = ArrivalService.WeekOf(from).Year;
+        var y2 = ArrivalService.WeekOf(q.To).Year;
+        var years = Enumerable.Range(y1, Math.Max(0, y2 - y1) + 1).ToList();
+        var busy = await TakenAsync(db, years, ct);
+        var open = (await db.RentalOffers.Where(o => years.Contains(o.Year) && o.Status == RentalOfferStatus.Open)
+            .Select(o => new { o.ShareWeekId, o.Year }).ToListAsync(ct)).Select(o => (o.ShareWeekId, o.Year)).ToHashSet();
+
+        var result = new List<OfferCandidate>();
+        foreach (var w in weeks)
+        {
+            var own = byShare.GetValueOrDefault(w.ShareId) ?? [];
+            if (own.Count == 0 || own.All(o => o.Category == OwnerCategory.Excluded)) continue;
+            var association = own.Any(o => o.Category == OwnerCategory.Arrival);
+            if (q.Owners == OfferSearchOwners.Association && !association) continue;
+            if (q.Owners == OfferSearchOwners.Members && association) continue;
+            var people = own.Where(o => o.Category != OwnerCategory.Excluded)
+                .OrderBy(o => o.Category == OwnerCategory.Invoiced || o.Category == OwnerCategory.Arrival ? 0 : 1).ToList();
+            if (text is not null && !people.Any(o => $"{o.FirstName} {o.LastName}".ToLowerInvariant().Contains(text)
+                                                    || o.MemberCode.ToLowerInvariant().Contains(text))) continue;
+            var names = string.Join(", ", people.Select(o => $"{o.FirstName} {o.LastName}".Trim()).Distinct());
+            int? main = association ? null : people.FirstOrDefault(o => o.Category == OwnerCategory.Invoiced)?.MemberId
+                                                ?? people.FirstOrDefault()?.MemberId;
+            foreach (var y in years)
+            {
+                if (w.WeekNumber < 1 || w.WeekNumber > ArrivalService.WeeksIn(y)) continue;
+                var (start, end) = ArrivalService.DatesOf(y, w.WeekNumber);
+                if (start < from || start > q.To) continue;
+                string? blocked = open.Contains((w.Id, y)) ? "Redan utlagd"
+                    : busy.Contains((w.Id, y)) ? "Uthyrd eller anmäld ankomst" : null;
+                result.Add(new OfferCandidate(w.Id, y, w.House, w.WeekNumber, start, end, association, names, main, blocked));
+                if (result.Count >= MaxSearchRows) break;
+            }
+            if (result.Count >= MaxSearchRows) break;
+        }
+        return result.OrderBy(x => x.Start).ThenBy(x => x.House).ToList();
+    }
+
+    /// <summary>
+    /// Puts the chosen weeks from <see cref="SearchWeeksAsync"/> out for rental. A member's week is kept on the offer
+    /// as put out for its main owner. Weeks that have become taken since the search are skipped. Returns how many were added.
+    /// </summary>
+    public static async Task<int> OfferWeeksAsync(AppDbContext db, IEnumerable<OfferCandidate> weeks, string offeredBy,
+                                                  DateOnly today, CancellationToken ct = default)
+    {
+        RequireStaff(db);
+        var n = 0;
+        foreach (var w in weeks.Where(w => w.CanOffer).DistinctBy(w => w.Key))
+        {
+            try
+            {
+                await OfferAsync(db, w.ShareWeekId, w.Year, w.AssociationWeek ? "Föreningens vecka" : "Utlagd av administratör",
+                                 w.AssociationWeek ? offeredBy : $"{w.Owners.Split(", ")[0]} (via {offeredBy})",
+                                 today, ct, forMemberId: w.OwnerMemberId);
+                n++;
+            }
+            catch (InvalidOperationException)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+        return n;
     }
 
     private static DateOnly YearStart(int year) => ArrivalService.DatesOf(year, 1).Start;

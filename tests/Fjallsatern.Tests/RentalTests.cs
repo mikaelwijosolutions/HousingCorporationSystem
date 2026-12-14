@@ -123,6 +123,36 @@ public class RentalTests
     }
 
     [Fact]
+    public async Task Search_lists_weeks_and_puts_out_the_chosen_ones()
+    {
+        using var t = new TestDb();
+        var (anna2, assoc2, assoc3) = await SeedAsync(t); // association's 2027 weeks are out
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+        var jan2027 = new OfferSearch(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), Owners: OfferSearchOwners.All);
+
+        // Everything in January 2027 is found; the association's weeks are already out and can't be chosen.
+        var found = await RentalService.SearchWeeksAsync(staff, jan2027, Today);
+        Assert.Equal(new[] { anna2, assoc2, assoc3 }.Order(), found.Select(f => f.ShareWeekId).Order());
+        Assert.All(found.Where(f => f.AssociationWeek), f => Assert.Equal("Redan utlagd", f.Blocked));
+        var annas = Assert.Single(found, f => f.CanOffer);
+        Assert.Equal((anna2, t.AnnaId, "Anna A"), (annas.ShareWeekId, annas.OwnerMemberId, annas.Owners));
+
+        // Filters: owner text, cabin, only the association's.
+        Assert.Single(await RentalService.SearchWeeksAsync(staff, jan2027 with { Owner = "ANNA" }, Today));
+        Assert.Empty(await RentalService.SearchWeeksAsync(staff, jan2027 with { House = 2 }, Today));
+        Assert.Equal(2, (await RentalService.SearchWeeksAsync(staff, jan2027 with { Owners = OfferSearchOwners.Association }, Today)).Count);
+        Assert.Single(await RentalService.SearchWeeksAsync(staff, jan2027 with { Owners = OfferSearchOwners.Members }, Today));
+
+        // Putting out the chosen week keeps it as Anna's; blocked rows are skipped.
+        Assert.Equal(1, await RentalService.OfferWeeksAsync(staff, found, "admin@x.se", Today));
+        var offer = await staff.RentalOffers.SingleAsync(o => o.ShareWeekId == anna2);
+        Assert.Equal((t.AnnaId, "Anna A (via admin@x.se)"), (offer.OfferedByMemberId, offer.OfferedBy));
+        Assert.DoesNotContain(await RentalService.SearchWeeksAsync(staff, jan2027, Today), f => f.CanOffer);
+        // Doing it again adds nothing.
+        Assert.Equal(0, await RentalService.OfferWeeksAsync(staff, [annas], "admin@x.se", Today));
+    }
+
+    [Fact]
     public async Task Transfer_takes_down_open_offers_but_keeps_rentals()
     {
         using var t = new TestDb();
