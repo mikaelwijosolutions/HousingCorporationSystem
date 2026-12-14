@@ -154,10 +154,11 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
             html.Append($"<p>Tack för din intresseanmälan till {enc.Encode(s.AssociationName)}. Vi har tagit emot den som ärende nr <b>{r.Id}</b> och återkommer med besked via e-post.</p>");
             html.Append(WeekList(weeks));
             if (passwordLink is not null)
-                html.Append($"<p>Vi har skapat en inloggning åt dig så att du kan följa ärendet. <a href=\"{enc.Encode(passwordLink)}\">Välj ditt lösenord här</a> "
-                            + "(länken gäller i ett dygn, därefter kan du använda ”Glömt lösenord”). Du loggar in med din e-postadress, eller med BankID.</p>");
+                html.Append("<p>Vi har skapat en inloggning åt dig så att du kan följa ärendet. Välj ditt lösenord med knappen nedan "
+                            + "(länken gäller i ett dygn, därefter kan du använda ”Glömt lösenord”). Du loggar in med din e-postadress, eller med BankID.</p>"
+                            + EmailLayout.Button(passwordLink, "Välj lösenord"));
             else if (r.LoginReady)
-                html.Append($"<p>Du kan följa ärendet under Mina sidor när du <a href=\"{enc.Encode(baseUri.TrimEnd('/') + "/Account/Login")}\">loggar in</a>.</p>");
+                html.Append("<p>Du kan följa ärendet under Mina sidor när du loggar in.</p>" + EmailLayout.Button(baseUri.TrimEnd('/') + "/Account/Login", "Logga in"));
             html.Append("<p>Godkänns uthyrningen hittar du veckan under Mina sidor, där du också gör ankomstanmälan innan du åker upp.</p>");
             html.Append(Signature(s));
             await mail.SendAsync(r.Email, $"{s.ShortName}: vi har tagit emot din intresseanmälan (ärende {r.Id})", html.ToString());
@@ -179,7 +180,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
                 {WeekList(weeks)}
                 {(r.CreatedMember ? "<p>Personen fanns inte i registret och har lagts upp som tillfällig medlem.</p>" : "<p>Personen finns redan i medlemsregistret.</p>")}
                 {(r.Remark is null ? "" : $"<p><b>Att kontrollera:</b> {enc.Encode(r.Remark)}</p>")}
-                <p><a href="{enc.Encode(link)}">Öppna Uthyrning för att godkänna eller avböja</a></p>
+                {EmailLayout.Button(link, "Öppna Uthyrning för att godkänna eller avböja")}
                 """;
             foreach (var to in s.RentalRecipients)
             {
@@ -215,8 +216,9 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
                 if (r.Fee is decimal fee && fee > 0)
                     html.Append($"<p><b>Avgift att betala: {fee:N0} kr.</b> Ange ärendenummer {r.Id} när du betalar.</p>");
                 if (s.RentalPaymentInfo is { Length: > 0 } pay) html.Append($"<p>{Lines(pay)}</p>");
-                html.Append($"<p>Veckan finns nu under <a href=\"{enc.Encode(baseUri.TrimEnd('/') + "/mina-sidor")}\">Mina sidor</a>. "
-                            + "Gör ankomstanmälan där innan du åker upp: utan ankomstanmälan får du ingen nyckel och värmen slås inte på.</p>");
+                html.Append("<p>Veckan finns nu under Mina sidor. "
+                            + "Gör ankomstanmälan där innan du åker upp: utan ankomstanmälan får du ingen nyckel och värmen slås inte på.</p>"
+                            + EmailLayout.Button(baseUri.TrimEnd('/') + "/mina-sidor", "Öppna Mina sidor"));
             }
             else
             {
@@ -282,11 +284,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
 
     private static string Lines(string text) => HtmlEncoder.Default.Encode(text).Replace("\n", "<br>");
 
-    private static string Signature(SettingsValues s)
-    {
-        var enc = HtmlEncoder.Default;
-        return $"<p>Vänliga hälsningar<br>{enc.Encode(s.AssociationName)}<br>{enc.Encode(s.ContactEmail)}{(s.Phone is { Length: > 0 } p ? "<br>" + enc.Encode(p) : "")}</p>";
-    }
+    private static string Signature(SettingsValues s) => EmailLayout.Signature(s);
 
     private static string Join(string? a, string b) => string.IsNullOrWhiteSpace(a) ? b : $"{a} {b}";
 }

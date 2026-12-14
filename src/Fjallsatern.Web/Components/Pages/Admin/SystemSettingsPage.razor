@@ -6,6 +6,7 @@
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 @inject ILogger<SystemSettingsPage> Logger
+@inject NavigationManager Nav
 
 <PageTitle>Systeminställningar</PageTitle>
 
@@ -106,6 +107,14 @@ else
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true">E-post är inte inställd på servern än, så inget skickas förrän den är det.</MudAlert>
                 }
+                else
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="sendingTest"
+                                   StartIcon="@Icons.Material.Filled.Send" OnClick="SendTestAsync">Skicka testmejl till mig</MudButton>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Visar hur e-posten från appen ser ut, med logotyp och kontaktuppgifter.</MudText>
+                    </MudStack>
+                }
             </MudPaper>
         </MudItem>
     </MudGrid>
@@ -146,7 +155,7 @@ else
 
     private IEnumerable<BrandImage> Images =>
     [
-        new(SystemSettings.LogoKey, "Logotyp i menyn", "Visas i menyn, i toppen och på inloggningssidan.", current.LogoUrl, current.LogoVersion is not null),
+        new(SystemSettings.LogoKey, "Logotyp i menyn", "Visas i menyn, i toppen, på inloggningssidan och i e-post. Välj PNG eller JPG så syns den i alla e-postprogram.", current.LogoUrl, current.LogoVersion is not null),
         new(SystemSettings.FaviconKey, "Flikikon", "Ikonen i webbläsarens flik. Helst kvadratisk, t.ex. 64 × 64 pixlar.",
             current.FaviconUrl ?? "favicon.png", current.FaviconVersion is not null),
     ];
@@ -217,6 +226,39 @@ else
             Snackbar.Add("Standardbilden används igen.", Severity.Success);
         }
         finally { uploading = false; }
+    }
+
+    private bool sendingTest;
+
+    private async Task SendTestAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        var to = user.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? user.Identity?.Name;
+        if (string.IsNullOrWhiteSpace(to) || !System.Net.Mail.MailAddress.TryCreate(to, out _))
+        {
+            Snackbar.Add("Ditt konto har ingen e-postadress att skicka till.", Severity.Warning);
+            return;
+        }
+        sendingTest = true;
+        try
+        {
+            var s = await Settings.GetAsync();
+            var today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            await Mail.SendAsync(to, $"{s.ShortName}: testmejl",
+                $"<p>Hej!</p><p>Det här är ett testmejl från {System.Text.Encodings.Web.HtmlEncoder.Default.Encode(s.AssociationName)}s medlemssystem, skickat {today}. "
+                + "Så här ser alla mejl från appen ut: inbjudningar, ankomstanmälningar, besked om uthyrning och köp och byte av andelar.</p>"
+                + EmailLayout.Button(Nav.ToAbsoluteUri("admin/installningar").ToString(), "Öppna Systeminställningar")
+                + EmailLayout.Signature(s));
+            Logger.LogInformation("Audit: {User} sent a test e-mail", user.Identity?.Name);
+            Snackbar.Add($"Testmejlet är skickat till {to}.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Test e-mail failed");
+            Snackbar.Add("Testmejlet kunde inte skickas: " + ex.Message, Severity.Error);
+        }
+        finally { sendingTest = false; }
     }
 
     private async Task SaveAsync()
