@@ -17,15 +17,15 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Decrypt CSV export
         env:
-          PASS: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
+          PASS: ${{ secrets.PRODUCTION_ENCRYPTION_KEY || vars.PRODUCTION_ENCRYPTION_KEY }}
         run: |
           mkdir -p "$RUNNER_TEMP/csv"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in import/access-csv.tgz.enc -pass env:PASS | tar xz -C "$RUNNER_TEMP/csv"
           ls "$RUNNER_TEMP/csv"
       - name: Check secrets
         env:
-          A: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
-          B: ${{ secrets.PRODUCTION_LOOKUP_KEY }}
+          A: ${{ secrets.PRODUCTION_ENCRYPTION_KEY || vars.PRODUCTION_ENCRYPTION_KEY }}
+          B: ${{ secrets.PRODUCTION_LOOKUP_KEY || vars.PRODUCTION_LOOKUP_KEY }}
           C: ${{ secrets.ADMIN_PASSWORD }}
           D: ${{ secrets.DB_CONNECTION_PRODUCTION }}
         run: |
@@ -33,20 +33,20 @@ jobs:
       - name: Migrate
         env:
           ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION_PRODUCTION }}
-          Security__EncryptionKey: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
-          Security__LookupKey: ${{ secrets.PRODUCTION_LOOKUP_KEY }}
+          Security__EncryptionKey: ${{ secrets.PRODUCTION_ENCRYPTION_KEY || vars.PRODUCTION_ENCRYPTION_KEY }}
+          Security__LookupKey: ${{ secrets.PRODUCTION_LOOKUP_KEY || vars.PRODUCTION_LOOKUP_KEY }}
         run: dotnet run --project src/Fjallsatern.Web -c Release --no-launch-profile -- migrate
       - name: Import
         env:
           DBCS: ${{ secrets.DB_CONNECTION_PRODUCTION }}
-          FJS_ENCRYPTION_KEY: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
-          FJS_LOOKUP_KEY: ${{ secrets.PRODUCTION_LOOKUP_KEY }}
+          FJS_ENCRYPTION_KEY: ${{ secrets.PRODUCTION_ENCRYPTION_KEY || vars.PRODUCTION_ENCRYPTION_KEY }}
+          FJS_LOOKUP_KEY: ${{ secrets.PRODUCTION_LOOKUP_KEY || vars.PRODUCTION_LOOKUP_KEY }}
         run: dotnet run --project tools/Fjallsatern.Import -c Release -- "$RUNNER_TEMP/csv" "$DBCS"
       - name: Create first admin
         env:
           ConnectionStrings__DefaultConnection: ${{ secrets.DB_CONNECTION_PRODUCTION }}
-          Security__EncryptionKey: ${{ secrets.PRODUCTION_ENCRYPTION_KEY }}
-          Security__LookupKey: ${{ secrets.PRODUCTION_LOOKUP_KEY }}
+          Security__EncryptionKey: ${{ secrets.PRODUCTION_ENCRYPTION_KEY || vars.PRODUCTION_ENCRYPTION_KEY }}
+          Security__LookupKey: ${{ secrets.PRODUCTION_LOOKUP_KEY || vars.PRODUCTION_LOOKUP_KEY }}
           FJS_ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: dotnet run --project src/Fjallsatern.Web -c Release --no-launch-profile -- create-admin mikael@wijosolutions.se
       - name: Remove CSV
