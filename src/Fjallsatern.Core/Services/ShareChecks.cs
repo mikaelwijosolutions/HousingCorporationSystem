@@ -17,7 +17,7 @@ public enum ShareIssueKind
     ShareWeeks,
     /// <summary>The stored percent differs from the week points / the cabin's points.</summary>
     PercentDiffers,
-    /// <summary>No owner, no or several main owners, or the owner count does not match the owner rows.</summary>
+    /// <summary>No owner, or no or several main owners. The number of owners is counted from the owner rows.</summary>
     Owners,
     /// <summary>A main owner or co-owner has no personnummer (needed for KU55 and the bostadsrättsregister).</summary>
     PersonalNumber,
@@ -75,7 +75,7 @@ public static class ShareChecks
             .Where(o => o.ShareId != null)
             .Select(o => new
             {
-                ShareId = o.ShareId!.Value, o.Category, o.OwnerCount, o.MemberId,
+                ShareId = o.ShareId!.Value, o.Category, o.MemberId,
                 Name = o.Member!.FirstName + " " + o.Member.LastName, o.Member.MemberCode,
                 HasPn = o.Member.PersonalNumberEncrypted != null && o.Member.PersonalNumberEncrypted != "",
             })
@@ -140,9 +140,6 @@ public static class ShareChecks
             else if (people.Count > 0 && mains != 1)
                 issues.Add(new(ShareIssueKind.Owners, s.House, s.Id, s.SearchCode,
                     $"Andel {s.SearchCode} har {mains} huvudägare och {people.Count - mains} medägare."));
-            else if (people.Count > 0 && people.Any(o => o.OwnerCount is int n && n != people.Count))
-                issues.Add(new(ShareIssueKind.Owners, s.House, s.Id, s.SearchCode,
-                    $"Andel {s.SearchCode}: \"antal ägare\" är {string.Join("/", people.Select(o => o.OwnerCount).Distinct())} men {people.Count} ägare är registrerade."));
 
             foreach (var o in people.Where(o => !o.HasPn))
                 issues.Add(new(ShareIssueKind.PersonalNumber, s.House, s.Id, s.SearchCode,

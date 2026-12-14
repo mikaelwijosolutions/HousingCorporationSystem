@@ -147,7 +147,6 @@ public partial class AccessImporter(IFieldProtector protector)
                 Share = share,
                 SearchCode = search,
                 Category = category,
-                OwnerCount = Int(r["Antal ägare"]),
                 PurchasedOn = Date(r["Andel köpt"]),
                 Seller = Str(r["Säljare"]),
                 PriceText = priceText,
