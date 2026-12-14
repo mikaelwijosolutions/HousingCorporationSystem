@@ -103,6 +103,69 @@ public class RentalTests
     }
 
     [Fact]
+    public async Task Association_weeks_can_be_put_out_for_a_period()
+    {
+        using var t = new TestDb();
+        var (_, assoc2, assoc3) = await SeedAsync(t); // puts out 2027
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+
+        // One week: only weeks whose stay starts in the period, here week 2 of 2028 (Saturday 2028-01-08).
+        var week = ArrivalService.DatesOf(2028, 2).Start;
+        var preview = await RentalService.AssociationWeeksToOfferAsync(staff, week, week, Today);
+        Assert.Equal((assoc2, 2028), (Assert.Single(preview).Week.Id, preview[0].Year));
+        Assert.Equal(1, await RentalService.OfferAssociationWeeksAsync(staff, week, week, "admin", Today));
+
+        // A month covering both weeks: week 2 is already out, so only week 3 is added.
+        Assert.Equal(1, await RentalService.OfferAssociationWeeksAsync(staff, new DateOnly(2028, 1, 1), new DateOnly(2028, 1, 31), "admin", Today));
+        Assert.True(await staff.RentalOffers.AnyAsync(o => o.ShareWeekId == assoc3 && o.Year == 2028 && o.Status == RentalOfferStatus.Open));
+        // Periods already passed give nothing.
+        Assert.Empty(await RentalService.AssociationWeeksToOfferAsync(staff, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 1), Today));
+    }
+
+    [Fact]
+    public async Task Transfer_takes_down_open_offers_but_keeps_rentals()
+    {
+        using var t = new TestDb();
+        var (anna2, assoc2, assoc3) = await SeedAsync(t);
+        await using (var m = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId)))
+            await RentalService.OfferAsync(m, anna2, 2027, null, "Anna A", Today);
+        await using var staff = await t.Factory.CreateAsync(DataScope.Staff);
+        var sent = await RentalService.SubmitAsync(staff, Protector, Application("19900101-1234", "c@example.se", $"{assoc2}:2027"), Today);
+        var req = await staff.RentalRequests.Include(r => r.Weeks).SingleAsync();
+        Assert.Empty(await RentalService.ApproveAsync(staff, req.Id, [req.Weeks[0].Id], 5000, null, "admin"));
+
+        var info = await RentalService.ForTransferAsync(staff, 103, Today);
+        Assert.Equal(["stuga 3, vecka 3 2027"], info.OffersToRemove);
+        Assert.Single(info.BookingsKept);
+
+        var brffs = await staff.Members.Where(x => x.MemberCode == "brffs").Select(x => x.Id).SingleAsync();
+        foreach (var (shareId, seller) in new[] { (101, t.AnnaId), (103, brffs) })
+        {
+            var r = await ShareTransfers.TransferAsync(staff, Protector, new ShareTransferRequest
+            {
+                ShareId = shareId, LeavingMemberIds = [seller], BuyerMemberId = t.BertilId,
+                BuyerCategory = OwnerCategory.Invoiced, TransferredOn = Today,
+            }, "admin");
+            Assert.True(r.Succeeded, string.Join(", ", r.Errors));
+        }
+
+        var offers = await staff.RentalOffers.AsNoTracking().ToListAsync();
+        Assert.Equal(RentalOfferStatus.Withdrawn, offers.Single(o => o.ShareWeekId == anna2).Status);
+        Assert.Equal(RentalOfferStatus.Withdrawn, offers.Single(o => o.ShareWeekId == assoc3).Status);
+        Assert.Equal(RentalOfferStatus.Rented, offers.Single(o => o.ShareWeekId == assoc2).Status);
+        Assert.Empty(await RentalService.GetAvailableAsync(staff, Today));
+        Assert.True(await RentalService.IsRentedAsync(staff, assoc2, 2027));
+        Assert.Contains(await staff.ShareEvents.ToListAsync(), e => e.Action == "rental.withdrawn" && e.ShareId == 101);
+
+        // The renter still has the week; the new owner sees it as rented out.
+        await using var renter = await t.Factory.CreateAsync(DataScope.ForMember(sent.MemberId!.Value));
+        Assert.Equal(WeekRental.Rented, Assert.Single(await new ArrivalService().GetMyWeeksAsync(renter, Today)).Rental);
+        await using var bertil = await t.Factory.CreateAsync(DataScope.ForMember(t.BertilId));
+        Assert.Equal(WeekRental.RentedOut,
+            (await new ArrivalService().GetMyWeeksAsync(bertil, Today)).Single(w => w.ShareWeekId == assoc2).Rental);
+    }
+
+    [Fact]
     public async Task Only_owners_can_put_a_week_out()
     {
         using var t = new TestDb();

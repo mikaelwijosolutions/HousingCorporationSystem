@@ -174,9 +174,20 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="busy" OnClick="OfferOneAsync">Lägg ut veckan</MudButton>
             </MudStack>
             <MudDivider Class="my-3" />
-            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3">
-                <MudText Typo="Typo.body2">Lägg ut alla föreningens egna veckor för år @offerYear som inte redan är utlagda, uthyrda eller har anmäld ankomst.</MudText>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy" OnClick="OfferAssociationAsync">Lägg ut föreningens veckor @offerYear</MudButton>
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Föreningens egna veckor för en period</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
+                Lägg ut föreningens veckor (kategori 22) som börjar inom perioden, t.ex. en vecka eller en månad i taget. Veckor som redan är
+                utlagda, uthyrda eller har anmäld ankomst hoppas över.
+            </MudText>
+            <MudStack Row="true" AlignItems="AlignItems.End" Wrap="Wrap.Wrap" Spacing="3">
+                <MudDatePicker @bind-Date="periodFrom" Label="Från (ankomstdag)" DateFormat="yyyy-MM-dd" Style="max-width: 11rem" />
+                <MudDatePicker @bind-Date="periodTo" Label="Till (ankomstdag)" DateFormat="yyyy-MM-dd" Style="max-width: 11rem" />
+                <MudButtonGroup Variant="Variant.Text" Size="Size.Small">
+                    <MudButton OnClick="NextWeek">Nästa vecka</MudButton>
+                    <MudButton OnClick="NextMonth">Nästa månad</MudButton>
+                    <MudButton OnClick="WholeYear">Hela @offerYear</MudButton>
+                </MudButtonGroup>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy || periodFrom is null || periodTo is null" OnClick="OfferAssociationAsync">Lägg ut föreningens veckor</MudButton>
             </MudStack>
         </MudPaper>
         @if (offers is null)
@@ -366,28 +377,62 @@
         finally { busy = false; }
     }
 
+    private DateTime? periodFrom = NextSaturday().ToDateTime(TimeOnly.MinValue);
+    private DateTime? periodTo = NextSaturday().AddDays(28).ToDateTime(TimeOnly.MinValue);
+
+    /// <summary>The next cabin-change day (Saturday) after today.</summary>
+    private static DateOnly NextSaturday()
+    {
+        var d = ArrivalText.Today().AddDays(1);
+        while (d.DayOfWeek != DayOfWeek.Saturday) d = d.AddDays(1);
+        return d;
+    }
+
+    private void NextWeek()
+    {
+        periodFrom = NextSaturday().ToDateTime(TimeOnly.MinValue);
+        periodTo = periodFrom;
+    }
+
+    private void NextMonth()
+    {
+        var first = new DateOnly(ArrivalText.Today().Year, ArrivalText.Today().Month, 1).AddMonths(1);
+        periodFrom = first.ToDateTime(TimeOnly.MinValue);
+        periodTo = first.AddMonths(1).AddDays(-1).ToDateTime(TimeOnly.MinValue);
+    }
+
+    private void WholeYear()
+    {
+        periodFrom = ArrivalService.DatesOf(offerYear, 1).Start.ToDateTime(TimeOnly.MinValue);
+        periodTo = ArrivalService.DatesOf(offerYear, ArrivalService.WeeksIn(offerYear)).Start.ToDateTime(TimeOnly.MinValue);
+    }
+
     private async Task OfferAssociationAsync()
     {
-        var year = offerYear;
-        List<ShareWeek> toOffer;
+        if (periodFrom is not DateTime f || periodTo is not DateTime t) return;
+        var from = DateOnly.FromDateTime(f);
+        var to = DateOnly.FromDateTime(t);
+        if (to < from) { Snackbar.Add("Till-datumet ska vara efter från-datumet.", Severity.Error); return; }
+        var period = $"{from:yyyy-MM-dd} – {to:yyyy-MM-dd}";
+        List<(ShareWeek Week, int Year, DateOnly Start)> toOffer;
         await using (var check = await Data.OpenAsync())
-            toOffer = await RentalService.AssociationWeeksToOfferAsync(check, year, ArrivalText.Today());
+            toOffer = await RentalService.AssociationWeeksToOfferAsync(check, from, to, ArrivalText.Today());
         if (toOffer.Count == 0)
         {
-            Snackbar.Add($"Inga fler av föreningens veckor {year} att lägga ut. De är redan utlagda, uthyrda, har anmäld ankomst eller har börjat.", Severity.Info);
+            Snackbar.Add($"Inga av föreningens veckor med ankomst {period} att lägga ut. De är redan utlagda, uthyrda, har anmäld ankomst eller har börjat.", Severity.Info);
             return;
         }
-        if (!await Dialogs.ConfirmAsync($"Lägg ut föreningens veckor {year}",
-                $"{Plural(toOffer.Count, "vecka", "veckor")} av föreningens egna veckor (kategori 22) för {year} läggs ut och syns direkt "
+        if (!await Dialogs.ConfirmAsync("Lägg ut föreningens veckor",
+                $"{Plural(toOffer.Count, "vecka", "veckor")} av föreningens egna veckor (kategori 22) med ankomst {period} läggs ut och syns direkt "
                 + "för alla på sidan Hyr en vecka. Veckor som redan är utlagda, uthyrda eller har anmäld ankomst hoppas över.",
                 $"Lägg ut {Plural(toOffer.Count, "vecka", "veckor")}",
-                toOffer.Select(w => $"Stuga {w.House}, vecka {w.WeekNumber} ({RentalText.Dates(year, w.WeekNumber)})"))) return;
+                toOffer.Select(w => $"Stuga {w.Week.House}, vecka {w.Week.WeekNumber} {w.Year} ({RentalText.Dates(w.Year, w.Week.WeekNumber)})"))) return;
         busy = true;
         try
         {
             await using var db = await Data.OpenAsync();
-            var n = await RentalService.OfferAssociationWeeksAsync(db, offerYear, await MeAsync(), ArrivalText.Today());
-            Snackbar.Add(n == 0 ? $"Inga fler av föreningens veckor {offerYear} att lägga ut." : $"{n} av föreningens veckor {offerYear} är utlagda.",
+            var n = await RentalService.OfferAssociationWeeksAsync(db, from, to, await MeAsync(), ArrivalText.Today());
+            Snackbar.Add(n == 0 ? $"Inga fler av föreningens veckor {period} att lägga ut." : $"{Plural(n, "vecka", "veckor")} av föreningens är utlagda.",
                          n == 0 ? Severity.Info : Severity.Success);
             await LoadAsync();
         }

@@ -465,16 +465,24 @@ public static class RentalService
     /// Puts all the association's own weeks (category 22) of a year out for rental, except those that have started,
     /// are already out, rented, or where someone has said they are coming. Staff only. Returns how many were added.
     /// </summary>
-    public static async Task<int> OfferAssociationWeeksAsync(AppDbContext db, int year, string offeredBy, DateOnly today,
-                                                             CancellationToken ct = default)
+    public static Task<int> OfferAssociationWeeksAsync(AppDbContext db, int year, string offeredBy, DateOnly today,
+                                                       CancellationToken ct = default) =>
+        OfferAssociationWeeksAsync(db, YearStart(year), YearLastStart(year), offeredBy, today, ct);
+
+    /// <summary>
+    /// Same as the year version, for the weeks whose stay starts between <paramref name="from"/> and <paramref name="to"/>
+    /// (both included), so the association can put out a week or a month at a time (Mikael, 2026-12-14).
+    /// </summary>
+    public static async Task<int> OfferAssociationWeeksAsync(AppDbContext db, DateOnly from, DateOnly to, string offeredBy,
+                                                             DateOnly today, CancellationToken ct = default)
     {
-        var weeks = await AssociationWeeksToOfferAsync(db, year, today, ct);
+        var weeks = await AssociationWeeksToOfferAsync(db, from, to, today, ct);
         var now = DateTime.UtcNow;
         foreach (var w in weeks)
         {
             db.RentalOffers.Add(new RentalOffer
             {
-                ShareWeekId = w.Id, ShareId = w.ShareId, Year = year, OfferedBy = Cut(offeredBy, 130),
+                ShareWeekId = w.Week.Id, ShareId = w.Week.ShareId, Year = w.Year, OfferedBy = Cut(offeredBy, 130),
                 Note = "Föreningens vecka", Status = RentalOfferStatus.Open, CreatedAtUtc = now,
             });
         }
@@ -483,24 +491,84 @@ public static class RentalService
     }
 
     /// <summary>
-    /// The association's house-weeks that <see cref="OfferAssociationWeeksAsync"/> would put out for this year: not started,
-    /// not already open, rented or with a registered arrival. Used to show the administrator what will happen first.
+    /// The association's house-weeks that <see cref="OfferAssociationWeeksAsync(AppDbContext, int, string, DateOnly, CancellationToken)"/>
+    /// would put out for this year: not started, not already open, rented or with a registered arrival.
     /// </summary>
     public static async Task<List<ShareWeek>> AssociationWeeksToOfferAsync(AppDbContext db, int year, DateOnly today,
-                                                                          CancellationToken ct = default)
+                                                                          CancellationToken ct = default) =>
+        (await AssociationWeeksToOfferAsync(db, YearStart(year), YearLastStart(year), today, ct)).Select(x => x.Week).ToList();
+
+    /// <summary>
+    /// The association's house-weeks whose stay starts between <paramref name="from"/> and <paramref name="to"/> that can be
+    /// put out: not started, not already open, rented or with a registered arrival. Shown to the administrator first.
+    /// </summary>
+    public static async Task<List<(ShareWeek Week, int Year, DateOnly Start)>> AssociationWeeksToOfferAsync(
+        AppDbContext db, DateOnly from, DateOnly to, DateOnly today, CancellationToken ct = default)
     {
         RequireStaff(db);
+        if (to < from) return [];
         var shares = await AssociationShareIdsAsync(db, ct);
         var weeks = await db.ShareWeeks.AsNoTracking().Where(w => shares.Contains(w.ShareId)).ToListAsync(ct);
-        var busy = await TakenAsync(db, [year], ct);
-        var open = (await db.RentalOffers.Where(o => o.Year == year && o.Status == RentalOfferStatus.Open)
-            .Select(o => o.ShareWeekId).ToListAsync(ct)).ToHashSet();
-        return weeks
-            .Where(w => w.WeekNumber >= 1 && w.WeekNumber <= ArrivalService.WeeksIn(year))
-            .Where(w => ArrivalService.DatesOf(year, w.WeekNumber).Start > today)
-            .Where(w => !open.Contains(w.Id) && !busy.Contains((w.Id, year)))
-            .OrderBy(w => w.WeekNumber).ThenBy(w => w.House)
-            .ToList();
+        var years = Enumerable.Range(ArrivalService.WeekOf(from).Year, ArrivalService.WeekOf(to).Year - ArrivalService.WeekOf(from).Year + 1).ToList();
+        var busy = await TakenAsync(db, years, ct);
+        var open = (await db.RentalOffers.Where(o => years.Contains(o.Year) && o.Status == RentalOfferStatus.Open)
+            .Select(o => new { o.ShareWeekId, o.Year }).ToListAsync(ct)).Select(o => (o.ShareWeekId, o.Year)).ToHashSet();
+        var result = new List<(ShareWeek Week, int Year, DateOnly Start)>();
+        foreach (var y in years)
+            foreach (var w in weeks.Where(w => w.WeekNumber >= 1 && w.WeekNumber <= ArrivalService.WeeksIn(y)))
+            {
+                var start = ArrivalService.DatesOf(y, w.WeekNumber).Start;
+                if (start < from || start > to || start <= today) continue;
+                if (open.Contains((w.Id, y)) || busy.Contains((w.Id, y))) continue;
+                result.Add((w, y, start));
+            }
+        return result.OrderBy(x => x.Start).ThenBy(x => x.Week.House).ToList();
+    }
+
+    private static DateOnly YearStart(int year) => ArrivalService.DatesOf(year, 1).Start;
+    private static DateOnly YearLastStart(int year) => ArrivalService.DatesOf(year, ArrivalService.WeeksIn(year)).Start;
+
+    // ---- When a share changes owner ----
+
+    /// <summary>What happens to the share's rentals when it changes owner: open offers are removed, bookings stay.</summary>
+    public sealed record TransferRentalInfo(List<string> OffersToRemove, List<string> BookingsKept);
+
+    /// <summary>The share's open offers (removed on a transfer) and coming rentals (kept), for the confirmation. Staff only.</summary>
+    public static async Task<TransferRentalInfo> ForTransferAsync(AppDbContext db, int shareId, DateOnly today, CancellationToken ct = default)
+    {
+        RequireStaff(db);
+        var offers = await db.RentalOffers.AsNoTracking()
+            .Where(o => o.ShareId == shareId && o.Status == RentalOfferStatus.Open)
+            .Select(o => new { o.Year, o.ShareWeek!.House, o.ShareWeek.WeekNumber }).ToListAsync(ct);
+        var bookings = await db.RentalRequestWeeks.AsNoTracking()
+            .Where(w => w.ShareId == shareId && w.Status == RentalWeekStatus.Approved)
+            .Select(w => new { w.Year, w.ShareWeek!.House, w.ShareWeek.WeekNumber, w.Request!.FirstName, w.Request.LastName })
+            .ToListAsync(ct);
+        string Label(int house, int week, int year) => $"stuga {house}, vecka {week} {year}";
+        return new(
+            offers.Where(o => ArrivalService.DatesOf(o.Year, o.WeekNumber).End >= today)
+                  .OrderBy(o => o.Year).ThenBy(o => o.WeekNumber).Select(o => Label(o.House, o.WeekNumber, o.Year)).ToList(),
+            bookings.Where(b => ArrivalService.DatesOf(b.Year, b.WeekNumber).End >= today)
+                    .OrderBy(b => b.Year).ThenBy(b => b.WeekNumber)
+                    .Select(b => $"{Label(b.House, b.WeekNumber, b.Year)}, uthyrd till {b.FirstName} {b.LastName}".Trim()).ToList());
+    }
+
+    /// <summary>
+    /// Called by a transfer: the share's open offers were made by the old owner, so they are withdrawn (Mikael, 2026-12-14).
+    /// Approved rentals stay; the association has promised the week to the renter. Returns the withdrawn weeks.
+    /// </summary>
+    public static async Task<List<string>> WithdrawOffersOnTransferAsync(AppDbContext db, int shareId, CancellationToken ct = default)
+    {
+        var offers = await db.RentalOffers.Include(o => o.ShareWeek)
+            .Where(o => o.ShareId == shareId && o.Status == RentalOfferStatus.Open).ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        foreach (var o in offers)
+        {
+            o.Status = RentalOfferStatus.Withdrawn;
+            o.ClosedAtUtc = now;
+        }
+        return offers.OrderBy(o => o.Year).ThenBy(o => o.ShareWeek?.WeekNumber)
+            .Select(o => $"vecka {o.ShareWeek?.WeekNumber} {o.Year}").ToList();
     }
 
     /// <summary>The house-week with this house and week number, for an administrator putting a week out by hand.</summary>

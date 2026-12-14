@@ -211,13 +211,18 @@ else
         var buyer = buyerExisting ? buyerPick?.ToString() : $"{req.FirstName} {req.LastName}".Trim() + " (ny medlem)";
         var weeks = string.Join(", ", share.Weeks.Select(w => w.WeekNumber).OrderBy(w => w));
         var pledged = share.Ownerships.Any(o => o.IsPledged && req.LeavingMemberIds.Contains(o.MemberId));
+        RentalService.TransferRentalInfo rentals;
+        await using (var check = await Data.OpenAsync()) rentals = await RentalService.ForTransferAsync(check, share.Id, ArrivalText.Today());
+        var rentalLines = rentals.OffersToRemove.Select(o => $"Tas bort från uthyrning: {o}")
+            .Concat(rentals.BookingsKept.Select(b => $"Uthyrning ligger kvar: {b}"));
         if (!await Dialogs.ConfirmAsync("Genomför överlåtelsen",
                 $"Andel {share.SearchCode} (stuga {share.House}, {(share.Weeks.Count == 1 ? "vecka" : "veckor")} {weeks}) överlåts till {buyer} "
                 + $"som {CategoryLabel(req.BuyerCategory)}, tillträde {req.TransferredOn:yyyy-MM-dd}"
                 + (string.IsNullOrWhiteSpace(req.PriceText) ? "." : $", pris {req.PriceText}.")
                 + (req.MarkFormerWhenNoShares ? " Säljare som inte har någon andel kvar blir tidigare medlemmar." : ""),
-                "Genomför överlåtelsen", leaving.Concat(staying),
+                "Genomför överlåtelsen", leaving.Concat(staying).Concat(rentalLines),
                 warning: (pledged ? "Andelen är pantsatt och pantsättningen tas bort. " : "")
+                         + (rentals.BookingsKept.Count > 0 ? "Godkända uthyrningar ligger kvar: köparen kan inte använda de veckorna. " : "")
                          + "Överlåtelsen registreras direkt i medlemsregistret och kan inte ångras med en knapp.")) return;
         busy = true;
         try
@@ -232,6 +237,8 @@ else
             Logger.LogInformation("Audit: {User} transferred share {Share} from members {From} to member {To}",
                 user.Identity?.Name, ShareId, string.Join(",", req.LeavingMemberIds), result.BuyerMemberId);
             Snackbar.Add($"Andel {share?.SearchCode} är överlåten.", Severity.Success);
+            if (rentals.OffersToRemove.Count > 0)
+                Snackbar.Add($"Borttaget från uthyrning: {string.Join("; ", rentals.OffersToRemove)}.", Severity.Info);
             if (result.MarkedFormer.Count > 0)
                 Snackbar.Add($"Markerade som tidigare medlem: {string.Join(", ", result.MarkedFormer)}.", Severity.Info);
             Nav.NavigateTo($"admin/medlemmar/{result.BuyerMemberId}");
