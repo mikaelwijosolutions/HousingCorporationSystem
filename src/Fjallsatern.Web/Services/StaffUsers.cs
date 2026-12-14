@@ -117,6 +117,61 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         return await SendInviteAsync(um, db, user, baseUri);
     }
 
+    /// <summary>
+    /// A huvudägare on Mina sidor invites a delägare on their share to log in (Mikael, 2026-12-14). The login gets
+    /// no staff permissions, only Mina sidor for the delägare's own member. If the delägare already has an invited
+    /// login that has no password yet, the invitation is sent again to its address.
+    /// </summary>
+    public async Task<InviteResult> InviteCoOwnerAsync(int coOwnerMemberId, string? email, string baseUri)
+    {
+        var caller = (await auth.GetAuthenticationStateAsync()).User;
+        if (!int.TryParse(caller.FindFirstValue(AppClaimTypes.MemberId), out var me) || !Roles.CanEditOwn(caller.IsInRole))
+            return new(Fail("Du kan inte bjuda in användare."), false, null);
+        var actor = caller.Identity?.Name ?? "Huvudägare";
+        await using var scope = scopes.CreateAsyncScope();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Actor = actor;
+        if (!await Fjallsatern.Core.Services.CoOwnerChangeRequests.IsMainOwnerOfAsync(db, me, coOwnerMemberId))
+            return new(Fail("Du kan bara bjuda in delägare på andelar där du är huvudägare."), false, null);
+
+        var linked = await um.Users.SingleOrDefaultAsync(u => u.MemberId == coOwnerMemberId);
+        if (linked is { Email: not null })
+        {
+            if (linked.PasswordHash is not null)
+                return new(Fail($"Delägaren har redan en inloggning ({linked.Email})."), false, null);
+            if (await IsStaffAsync(um, linked)) return new(Fail("Delägarens konto hanteras av en administratör."), false, null);
+            logger.LogInformation("Audit: {Owner} sent a new invitation to co-owner {User}", actor, linked.Email);
+            return await SendInviteAsync(um, db, linked, baseUri);
+        }
+
+        email = email?.Trim() ?? "";
+        if (!System.Net.Mail.MailAddress.TryCreate(email, out _))
+            return new(Fail("Ange en giltig e-postadress."), false, null);
+        if (await um.FindByEmailAsync(email) is not null)
+            return new(Fail("Det finns redan en användare med den e-postadressen. Kontakta föreningen."), false, null);
+
+        var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
+        var result = await um.CreateAsync(user);
+        if (result.Succeeded) result = await LinkCoreAsync(um, db, user, coOwnerMemberId, actor);
+        if (!result.Succeeded)
+        {
+            if (user.MemberId is null) await um.DeleteAsync(user);
+            return new(result, false, null);
+        }
+        var member = await db.Members.IgnoreQueryFilters().SingleAsync(m => m.Id == coOwnerMemberId);
+        if (string.IsNullOrEmpty(member.Email))
+        {
+            member.Email = email;
+            await db.SaveChangesAsync();
+        }
+        logger.LogInformation("Audit: {Owner} (member {MemberId}) invited co-owner {User}, member {CoOwnerId}", actor, me, email, coOwnerMemberId);
+        return await SendInviteAsync(um, db, user, baseUri);
+    }
+
+    private static async Task<bool> IsStaffAsync(UserManager<ApplicationUser> um, ApplicationUser u) =>
+        (await um.GetRolesAsync(u)).Any(r => Roles.Staff.Any(s => s.Role == r));
+
     /// <summary>Sends a new invitation / password link to an existing user.</summary>
     public async Task<InviteResult> ResendInviteAsync(string userId, string baseUri)
     {
@@ -143,8 +198,17 @@ public class StaffUsers(IServiceScopeFactory scopes, AuthenticationStateProvider
         if (user.MemberId == memberId) return IdentityResult.Success;
         if (memberId is null && user.Email is null)
             return Fail("Kontot skapades med BankID och har ingen e-post. Det kan inte kopplas loss, spärra det i stället.");
+        var previous = user.MemberId;
         var result = await LinkCoreAsync(um, db, user, memberId, me.Name);
         logger.LogInformation("Audit: {Admin} linked user {User} to member {MemberId}", me.Name, user.Email, memberId);
+        // Mikael 2026-12-14: whoever is disconnected gets an e-mail about it.
+        if (result.Succeeded && memberId is null && previous is int was && user.Email is { } email && mail.IsConfigured)
+        {
+            var name = await db.Members.IgnoreQueryFilters().Where(m => m.Id == was)
+                .Select(m => (m.FirstName + " " + m.LastName).Trim()).SingleOrDefaultAsync();
+            try { await mail.SendLoginUnlinkedAsync(email, name); }
+            catch (Exception ex) { logger.LogError(ex, "Could not tell {User} that the login was disconnected", email); }
+        }
         return result;
     }
 

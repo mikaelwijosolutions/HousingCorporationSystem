@@ -7,16 +7,87 @@
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 @inject ILogger<ChangeRequestsPage> Logger
+@inject Fjallsatern.Core.Security.IFieldProtector Protector
+@inject StaffUsers Staff
+@inject SmtpEmailSender Mail
+@inject NavigationManager Nav
 
 <PageTitle>Ändringsförfrågningar</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Ändringsförfrågningar</MudText>
 <MudText Typo="Typo.body2" Class="mb-4" Style="max-width: 50rem">
-    Medlemmar som har ändrat sina kontaktuppgifter på Mina sidor. Öppna en förfrågan, jämför nuvarande och önskade
-    uppgifter och genomför eller avvisa ändringen. Allt hamnar i medlemmens ändringslogg.
+    Medlemmar som har ändrat sina kontaktuppgifter på Mina sidor, och huvudägare som vill lägga till eller ta bort
+    delägare. Jämför och genomför eller avvisa. Allt hamnar i medlemmens ändringslogg och i andelsloggen.
 </MudText>
 
 <MudSwitch T="bool" Value="showDecided" ValueChanged="ToggleDecided" Color="Color.Primary" Label="Visa även hanterade" Class="mb-3" />
+
+@if (coOwnerRows is { Count: > 0 })
+{
+    <MudText Typo="Typo.h6" Class="mb-2">Delägare</MudText>
+    <MudPaper Class="pa-2 mb-6" Elevation="1">
+        <MudSimpleTable Dense="true" Elevation="0">
+            <thead><tr><th>Status</th><th>Andel</th><th>Begärt av</th><th>Ändring</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var row in coOwnerRows)
+                {
+                    var r = row.Request;
+                    <tr>
+                        <td><MudChip T="string" Size="Size.Small" Color="StatusColor(r.Status)">@StatusText(r.Status)</MudChip></td>
+                        <td><MudLink Href="@($"admin/andelar/{r.ShareId}")">@row.SearchCode</MudLink></td>
+                        <td>
+                            <MudLink Href="@($"admin/medlemmar/{r.RequestedByMemberId}")">@row.RequesterName</MudLink>
+                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@ArrivalText.Stockholm(r.RequestedAtUtc)</MudText>
+                        </td>
+                        <td>
+                            @if (r.Kind == CoOwnerChangeKind.Add)
+                            {
+                                <b>Lägg till</b> @r.FullName
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">
+                                    @string.Join(", ", new[] { r.Email, r.MobilePhone, r.StreetAddress, r.PostalAddress }.Where(x => x is not null))
+                                </MudText>
+                                @if (row.ExistingMemberName is not null)
+                                {
+                                    <MudText Typo="Typo.caption" Class="d-block">Personnumret finns redan: @row.ExistingMemberName läggs till.</MudText>
+                                }
+                            }
+                            else
+                            {
+                                <b>Ta bort</b> @(row.CoOwnerName ?? r.FullName)
+                            }
+                            @if (r.DecidedAtUtc is { } decided)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">
+                                    @StatusText(r.Status) av @r.DecidedBy @ArrivalText.Stockholm(decided)@(r.DecisionNote is null ? "" : $". Motivering: {r.DecisionNote}")
+                                </MudText>
+                            }
+                        </td>
+                        <td>
+                            @if (r.Status == ChangeRequestStatus.Pending)
+                            {
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
+                                               OnClick="() => ApproveCoOwnerAsync(row)">Godkänn</MudButton>
+                                    <MudTextField T="string" @bind-Value="coOwnerNotes[r.Id]" Placeholder="Motivering vid avvisning" MaxLength="500"
+                                                  Margin="Margin.Dense" Style="min-width:200px" />
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="busy"
+                                               OnClick="() => RejectCoOwnerAsync(row)">Avvisa</MudButton>
+                                </MudStack>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+        @if (inviteLink is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-2">
+                E-post kunde inte skickas. Skicka länken till delägaren själv: <code style="word-break:break-all">@inviteLink</code>
+            </MudAlert>
+        }
+    </MudPaper>
+    <MudText Typo="Typo.h6" Class="mb-2">Kontaktuppgifter</MudText>
+}
 
 @if (rows is null)
 {
@@ -24,7 +95,7 @@
 }
 else if (rows.Count == 0)
 {
-    <MudAlert Severity="Severity.Success">@(showDecided ? "Inga ändringsförfrågningar ännu." : "Inga ändringar väntar på godkännande.")</MudAlert>
+    <MudAlert Severity="Severity.Success">@(showDecided ? "Inga ändringsförfrågningar ännu." : "Inga ändrade kontaktuppgifter väntar på godkännande.")</MudAlert>
 }
 else
 {
@@ -98,6 +169,79 @@ else
     private bool busy;
     private int? openId;
     private Dictionary<int, string?> rejectNotes = [];
+    private List<CoOwnerRequestRow>? coOwnerRows;
+    private Dictionary<int, string?> coOwnerNotes = [];
+    private string? inviteLink;
+
+    private async Task ApproveCoOwnerAsync(CoOwnerRequestRow row)
+    {
+        var r = row.Request;
+        var text = r.Kind == CoOwnerChangeKind.Add
+            ? $"{row.ExistingMemberName ?? r.FullName} blir delägare (12) på andel {row.SearchCode}."
+              + (r.Email is null ? "" : $" En inbjudan att logga in skickas till {r.Email} om hen saknar inloggning.")
+            : $"{row.CoOwnerName ?? r.FullName} tas bort som delägare på andel {row.SearchCode}. Äger hen inget annat blir hen Tidigare medlem.";
+        if (!await Dialogs.ConfirmAsync("Godkänn", text, "Godkänn")) return;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (!Roles.IsAdministrator(user.IsInRole)) return;
+        busy = true;
+        inviteLink = null;
+        try
+        {
+            CoOwnerDecision d;
+            await using (var db = await Data.OpenAsync())
+                d = await CoOwnerChangeRequests.ApproveAsync(db, Protector, r.Id, user.Identity?.Name ?? "Administratör");
+            if (!d.Succeeded)
+            {
+                foreach (var e in d.Errors) Snackbar.Add(e, Severity.Error);
+                return;
+            }
+            Logger.LogInformation("Audit: {User} approved co-owner request {Id}", user.Identity?.Name, r.Id);
+            Snackbar.Add(r.Kind == CoOwnerChangeKind.Add ? "Delägaren är tillagd." : "Delägaren är borttagen.", Severity.Success);
+            if (d.InviteEmail is { } email && d.MemberId is int memberId)
+            {
+                var inv = await Staff.InviteAsync(email, [], memberId, Nav.BaseUri);
+                if (inv.Sent) Snackbar.Add($"En inbjudan har skickats till {email}.", Severity.Success);
+                else if (!inv.Result.Succeeded)
+                    Snackbar.Add("Inbjudan skickades inte: " + string.Join(" ", inv.Result.Errors.Select(e => e.Description)), Severity.Warning);
+                inviteLink = inv.Link;
+            }
+            if (d.RemovedEmail is { } removedEmail)
+            {
+                if (!Mail.IsConfigured) Snackbar.Add("E-post är inte inställd, så delägaren har inte fått något meddelande.", Severity.Warning);
+                else
+                {
+                    try
+                    {
+                        await Mail.SendCoOwnerRemovedAsync(removedEmail, d.RemovedName ?? "", d.ShareText ?? $"andel {row.SearchCode}");
+                        Snackbar.Add($"{d.RemovedName} har fått ett mejl om att hen är borttagen.", Severity.Success);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError(ex, "Could not tell removed co-owner {MemberId}", d.MemberId);
+                        Snackbar.Add($"Mejlet till {removedEmail} kunde inte skickas ({ex.Message}).", Severity.Warning);
+                    }
+                }
+            }
+            else if (r.Kind == CoOwnerChangeKind.Remove)
+                Snackbar.Add("Delägaren har ingen e-postadress, så hen har inte fått något meddelande.", Severity.Info);
+        }
+        finally
+        {
+            busy = false;
+            await LoadAsync();
+            Inbox.Notify();
+        }
+    }
+
+    private async Task RejectCoOwnerAsync(CoOwnerRequestRow row)
+    {
+        if (!await Dialogs.ConfirmAsync("Avvisa", "Begäran avvisas och andelen lämnas som den är."
+                + (string.IsNullOrWhiteSpace(coOwnerNotes.GetValueOrDefault(row.Request.Id)) ? " Ingen motivering är ifylld." : ""),
+                "Avvisa", destructive: true)) return;
+        await DecideAsync(row.Request.Id,
+            async (db, who) => await CoOwnerChangeRequests.RejectAsync(db, row.Request.Id, coOwnerNotes.GetValueOrDefault(row.Request.Id), who),
+            "Begäran är avvisad.");
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -112,6 +256,8 @@ else
     {
         await using var db = await Data.OpenAsync();
         rows = await MemberChangeRequests.ListAsync(db, showDecided);
+        coOwnerRows = await CoOwnerChangeRequests.ListAsync(db, showDecided);
+        foreach (var r in coOwnerRows) coOwnerNotes.TryAdd(r.Request.Id, null);
         foreach (var r in rows) rejectNotes.TryAdd(r.Request.Id, null);
     }
 

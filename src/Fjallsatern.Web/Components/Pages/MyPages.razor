@@ -52,6 +52,13 @@ else
             </MudPaper>
         </MudItem>
 
+        @if (shares.Any(s => s.Category == OwnerCategory.Invoiced))
+        {
+            <MudItem xs="12">
+                <MyCoOwnersCard CanEdit="canEdit" MemberName="@member.FullName" />
+            </MudItem>
+        }
+
         <MudItem xs="12">
             <MudPaper Class="pa-4">
                 <MudText Typo="Typo.h6">Mina kommande veckor</MudText>
