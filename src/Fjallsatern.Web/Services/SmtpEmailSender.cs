@@ -32,7 +32,7 @@ public class SmtpOptions
 /// it goes through Microsoft Graph (Microsoft 365) as Smtp:From; otherwise over SMTP.
 /// </summary>
 public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemSettings settings, IWebHostEnvironment env,
-                             ILogger<SmtpEmailSender> logger) : IEmailSender<ApplicationUser>
+                             IConfiguration config, ILogger<SmtpEmailSender> logger) : IEmailSender<ApplicationUser>
 {
     /// <summary>Built-in logo for mail (PNG; WebP and ICO don't show in Outlook).</summary>
     private const string DefaultLogoPath = "img/lodjuret-mail.png";
@@ -48,6 +48,14 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
     public async Task SendAsync(string to, string subject, string bodyHtml)
     {
         var s = await settings.GetAsync();
+        // Test environments: "[TEST]" in the subject and a red banner, so a staging mail is never taken for a real one.
+        if (!env.IsProduction())
+        {
+            subject = MailEnvironment.TestSubject(subject);
+            bodyHtml = MailEnvironment.TestBanner(env.EnvironmentName) + bodyHtml;
+        }
+        // Links always use this environment's public address, whichever of its host names the sender used.
+        bodyHtml = MailEnvironment.RewriteLinks(bodyHtml, config["App:PublicHost"], MailEnvironment.SplitHosts(config["AllowedHosts"]));
         var mail = EmailLayout.Build(s, subject, bodyHtml, await LogoAsync(s));
         var fromName = string.IsNullOrWhiteSpace(s.AssociationName) ? options.FromName : s.AssociationName;
         if (UseGraph)
