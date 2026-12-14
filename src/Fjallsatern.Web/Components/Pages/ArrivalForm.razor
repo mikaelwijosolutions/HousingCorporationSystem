@@ -7,6 +7,7 @@
 @inject SystemSettings Settings
 @inject ArrivalNotifier Notifier
 @inject AdminInboxSignal Inbox
+@inject NavigationManager Nav
 
 <PageTitle>Ankomstanmälan</PageTitle>
 
@@ -30,7 +31,7 @@ else
         <MudItem xs="12" md="8">
             <MudPaper Class="pa-5">
                 <MudForm @ref="form" ReadOnly="!canEdit">
-                    <MudSelect T="string" Value="selectedKey" ValueChanged="SelectWeek" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4"
+                    <MudSelect T="string" Value="selectedKey" ValueChanged="OnWeekChosen" Label="Vecka och hus" Variant="Variant.Outlined" Class="mb-4"
                                ToStringFunc="WeekLabel" HelperText="Veckor markerade ”Redan anmäld” har redan en ankomstanmälan. Väljer du en sådan ändrar du den.">
                         @foreach (var w in weeks)
                         {
@@ -186,6 +187,17 @@ else
         await using var db = await Data.OpenOwnAsync();
         member ??= await db.Members.AsNoTracking().SingleOrDefaultAsync();
         weeks = (await Arrivals.GetMyWeeksAsync(db, ArrivalText.Today())).Where(w => w.IsMine).ToList();
+    }
+
+    /// <summary>
+    /// Picking a week in the list gives the same page and address as "Ändra anmälan" on Mina sidor
+    /// (ankomstanmalan?vecka=..&amp;ar=..), with an existing notice filled in for editing.
+    /// </summary>
+    private void OnWeekChosen(string key)
+    {
+        SelectWeek(key);
+        if (Selected is { } w)
+            Nav.NavigateTo($"ankomstanmalan?vecka={w.ShareWeekId}&ar={w.Year}", replace: true);
     }
 
     private void SelectWeek(string key)
