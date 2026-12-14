@@ -307,7 +307,7 @@ public static class AccessSync
             int? shareId = shareIdByCode.TryGetValue(a.SearchCode, out var sid) ? sid : null;
             var key = OwnKey(shareId, a.SearchCode, a.MemberCode);
             seenOwnerships.Add(key);
-            var accessFields = OwnershipFields(Category(a.Category), a.OwnerCount, a.PurchasedOn, a.Seller, a.PriceText,
+            var accessFields = OwnershipFields(Category(a.Category), a.PurchasedOn, a.Seller, a.PriceText,
                 a.IsPledged, a.PledgeHolder, a.Note, a.UnderInvestigation);
             var hash = Hash(protector, "ownership", key, accessFields.Select(f => f.Item2));
             var since = Base(AccessChangeKind.Ownership, key)?.UpdatedAtUtc ?? DateTime.MinValue;
@@ -335,7 +335,7 @@ public static class AccessSync
                 result.Changes.Add(c);
                 continue;
             }
-            var appFields = OwnershipFields(app.Category, app.OwnerCount, app.PurchasedOn, app.Seller, app.PriceText,
+            var appFields = OwnershipFields(app.Category, app.PurchasedOn, app.Seller, app.PriceText,
                 app.IsPledged, app.PledgeHolder, app.Note, app.UnderInvestigation);
             var diffs = Diff(appFields, accessFields);
             if (Unchanged(AccessChangeKind.Ownership, key, hash, diffs.Count > 0)) continue;
@@ -362,7 +362,7 @@ public static class AccessSync
                 Kind = AccessChangeKind.Ownership, Type = AccessChangeType.Removed, Key = key,
                 Title = $"Ägare finns inte längre på andel {app.SearchCode} i Access: {app.Member!.FullName} ({app.Member.MemberCode})",
                 Fields = [new("Kategori", CategoryText(app.Category), null, false, false)], AppId = app.Id,
-                AppFingerprint = Fingerprint(OwnershipFields(app.Category, app.OwnerCount, app.PurchasedOn, app.Seller,
+                AppFingerprint = Fingerprint(OwnershipFields(app.Category, app.PurchasedOn, app.Seller,
                     app.PriceText, app.IsPledged, app.PledgeHolder, app.Note, app.UnderInvestigation)),
             };
             if (ShareChangedSince(app.ShareId, since))
@@ -624,7 +624,7 @@ public static class AccessSync
         if (c.Type == AccessChangeType.Removed)
         {
             var o = await db.Ownerships.Include(x => x.Member).SingleOrDefaultAsync(x => x.Id == c.AppId, ct);
-            if (o is null || Fingerprint(OwnershipFields(o.Category, o.OwnerCount, o.PurchasedOn, o.Seller, o.PriceText,
+            if (o is null || Fingerprint(OwnershipFields(o.Category, o.PurchasedOn, o.Seller, o.PriceText,
                     o.IsPledged, o.PledgeHolder, o.Note, o.UnderInvestigation)) != c.AppFingerprint) return Stale;
             if (await db.Invoices.AnyAsync(i => i.OwnershipId == o.Id, ct))
                 return "Ägarraden har fakturor i appen och tas inte bort. Gör en överlåtelse på andelens sida i stället, eller avvisa.";
@@ -650,7 +650,7 @@ public static class AccessSync
             return null;
         }
         var row = await db.Ownerships.Include(x => x.Member).SingleOrDefaultAsync(x => x.Id == c.AppId, ct);
-        if (row is null || Fingerprint(OwnershipFields(row.Category, row.OwnerCount, row.PurchasedOn, row.Seller, row.PriceText,
+        if (row is null || Fingerprint(OwnershipFields(row.Category, row.PurchasedOn, row.Seller, row.PriceText,
                 row.IsPledged, row.PledgeHolder, row.Note, row.UnderInvestigation)) != c.AppFingerprint) return Stale;
         Fill(row, a);
         await ShareLog.AddAsync(db, actor, row.ShareId, "access.import",
@@ -660,7 +660,6 @@ public static class AccessSync
         static void Fill(Ownership o, AccessOwnership a)
         {
             o.Category = Category(a.Category);
-            o.OwnerCount = a.OwnerCount;
             o.PurchasedOn = a.PurchasedOn;
             o.Seller = Cut(a.Seller, 60);
             o.PriceText = Cut(a.PriceText, 60);
@@ -779,11 +778,10 @@ public static class AccessSync
         ("Veckor", weeks.Count == 0 ? null : string.Join(", ", weeks.Select(w => w.House == house ? $"v{w.Week}" : $"hus {w.House} v{w.Week}"))),
     ];
 
-    private static (string, string?)[] OwnershipFields(OwnerCategory cat, int? count, DateOnly? bought, string? seller, string? price,
+    private static (string, string?)[] OwnershipFields(OwnerCategory cat, DateOnly? bought, string? seller, string? price,
         bool pledged, string? holder, string? note, bool investigate) =>
     [
         ("Kategori", CategoryText(cat)),
-        ("Antal ägare", count?.ToString(CultureInfo.InvariantCulture)),
         ("Andel köpt", bought?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
         ("Säljare", AccessData.Str(seller)),
         ("Pris", AccessData.Str(price)),
