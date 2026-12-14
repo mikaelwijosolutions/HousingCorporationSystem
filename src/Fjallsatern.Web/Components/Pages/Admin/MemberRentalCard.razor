@@ -1,0 +1,108 @@
+@inject MemberData Data
+@inject ScopedDbContextFactory Factory
+@inject ArrivalService Arrivals
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+@inject ILogger<MemberRentalCard> Logger
+
+@* Administrators put a member's week out for rental on the member's behalf (uthyrningsuppdrag). *@
+<MudPaper Class="pa-4 mt-4">
+    <MudText Typo="Typo.h6">Uthyrning av medlemmens veckor</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+        Lägg ut en vecka för uthyrning åt medlemmen, t.ex. när hen ringer och inte ska använda den. Veckan visas då på Hyr en vecka,
+        och ägarna får e-post när den hyrs ut. Andra år läggs ut under <MudLink Href="admin/uthyrning" Typo="Typo.body2">Uthyrning</MudLink>.
+    </MudText>
+    @if (weeks is null)
+    {
+        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+    }
+    else if (weeks.Count == 0)
+    {
+        <MudText Typo="Typo.body2">Medlemmen har inga kommande veckor.</MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>Vecka</th><th>Stuga</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var w in weeks)
+                {
+                    <tr>
+                        <td>Vecka @w.WeekNumber, @w.Year<div class="mud-text-secondary" style="font-size:.85rem">@RentalText.Dates(w.Year, w.WeekNumber)</div></td>
+                        <td>@w.House</td>
+                        <td>
+                            @switch (w.Rental)
+                            {
+                                case WeekRental.Rented: <MudChip T="string" Size="Size.Small" Color="Color.Info">Hyr veckan</MudChip> break;
+                                case WeekRental.RentedOut: <MudChip T="string" Size="Size.Small" Color="Color.Success">Uthyrd</MudChip> break;
+                                case WeekRental.OfferedOut: <MudChip T="string" Size="Size.Small" Color="Color.Secondary">Utlagd för uthyrning</MudChip> break;
+                                default: <MudChip T="string" Size="Size.Small" Color="ArrivalText.StatusColor(w.Status)">@ArrivalText.Status(w.Status)</MudChip> break;
+                            }
+                        </td>
+                        <td>
+                            @if (w.Rental == WeekRental.OfferedOut && w.OfferId is int offerId)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="busy" OnClick="() => WithdrawAsync(w, offerId)">Ta tillbaka</MudButton>
+                            }
+                            else if (w.Rental == WeekRental.None && w.Start > ArrivalText.Today() && w.Status != ArrivalStatus.Coming)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy"
+                                           StartIcon="@Icons.Material.Outlined.Sell" OnClick="() => OfferAsync(w)">Lägg ut för uthyrning</MudButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public int MemberId { get; set; }
+    [Parameter] public string? MemberName { get; set; }
+
+    private List<MyWeek>? weeks;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        // The member's own view of their weeks (same list as their Mina sidor); this page is for administrators only.
+        await using var db = await Factory.CreateAsync(DataScope.ForMember(MemberId));
+        weeks = (await Arrivals.GetMyWeeksAsync(db, ArrivalText.Today())).Where(w => w.Rental != WeekRental.Rented).ToList();
+    }
+
+    private async Task<string> MeAsync() => (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "Administratör";
+
+    private async Task OfferAsync(MyWeek w)
+    {
+        busy = true;
+        try
+        {
+            var me = await MeAsync();
+            await using (var db = await Data.OpenAsync())
+                await RentalService.OfferAsync(db, w.ShareWeekId, w.Year, $"Utlagd av {me} åt medlemmen",
+                                               $"{MemberName ?? "Medlem"} (via {me})", ArrivalText.Today(), forMemberId: MemberId);
+            Logger.LogInformation("Audit: {User} put week {Week}/{Year} out for rental for member {Member}", me, w.WeekNumber, w.Year, MemberId);
+            Snackbar.Add($"Stuga {w.House} vecka {w.WeekNumber} {w.Year} är utlagd för uthyrning.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task WithdrawAsync(MyWeek w, int offerId)
+    {
+        busy = true;
+        try
+        {
+            await using (var db = await Data.OpenAsync()) await RentalService.WithdrawOfferAsync(db, offerId);
+            Logger.LogInformation("Audit: {User} withdrew rental offer {Offer} for member {Member}", await MeAsync(), offerId, MemberId);
+            Snackbar.Add($"Vecka {w.WeekNumber} är inte längre utlagd.", Severity.Info);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+}

@@ -83,6 +83,22 @@ public class RentalTests
     }
 
     [Fact]
+    public async Task Administrator_puts_an_owners_week_out_for_them()
+    {
+        using var t = new TestDb();
+        var (anna2, _, _) = await SeedAsync(t);
+        await using (var staff = await t.Factory.CreateAsync(DataScope.Staff))
+            await RentalService.OfferAsync(staff, anna2, 2027, null, "Anna A (via admin@x.se)", Today, forMemberId: t.AnnaId);
+
+        // Anna sees it on Mina sidor as hers, and can take it back herself.
+        await using var anna = await t.Factory.CreateAsync(DataScope.ForMember(t.AnnaId));
+        var week = Assert.Single(await new ArrivalService().GetMyWeeksAsync(anna, Today), w => w.ShareWeekId == anna2);
+        Assert.Equal(WeekRental.OfferedOut, week.Rental);
+        Assert.Equal(t.AnnaId, (await anna.RentalOffers.SingleAsync()).OfferedByMemberId);
+        await RentalService.WithdrawOfferAsync(anna, week.OfferId!.Value);
+    }
+
+    [Fact]
     public async Task Only_owners_can_put_a_week_out()
     {
         using var t = new TestDb();
