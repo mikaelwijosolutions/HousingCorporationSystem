@@ -74,6 +74,16 @@ else
             <MudItem xs="12"><MudTextField @bind-Value="conn.Scopes" Label="Scopes" HelperText="ea:api och offline_access krävs; ea:sales för kunder och fakturor." /></MudItem>
         </MudGrid>
 
+        <MudText Typo="Typo.subtitle1" Class="mt-4">Uppdatera kunder i Spiris automatiskt</MudText>
+        <MudText Typo="Typo.body2" Class="mb-1">
+            Gäller medlemmar som är kopplade till en kund i Spiris. Bara ändrade uppgifter skickas: namn, adress, postnummer och ort,
+            e-post, telefon och mobil. Går det inte att uppdatera Spiris sparas ändringen här ändå, och felet visas och skrivs i medlemsloggen.
+        </MudText>
+        <MudSwitch @bind-Value="conn.PushMemberEdits" Color="Color.Primary"
+                   Label="När en administratör ändrar uppgifterna på en medlem" />
+        <MudSwitch @bind-Value="conn.PushApprovedChangeRequests" Color="Color.Primary"
+                   Label="När en ändringsförfrågan från en medlem godkänns" />
+
         <MudExpansionPanels Class="mt-4" Elevation="0">
             <MudExpansionPanel Text="Avancerat (adresser)">
                 <MudGrid>
@@ -105,26 +115,49 @@ else
         <MudPaper Class="pa-4 mb-4">
             <MudText Typo="Typo.h6">Koppla medlemmar till kunder i Spiris</MudText>
             <MudText Typo="Typo.body2" Class="mb-3">
-                Hämtar kundregistret från Spiris och sparar kundens unika ID på medlemmen. En medlem kopplas först på
-                kundnummer = ägar-id, annars på personnummer = kundens person-/organisationsnummer. Bara entydiga träffar kopplas,
-                och befintliga kopplingar ändras inte. Övriga kopplar du för hand på medlemssidan.
+                Hämtar kundregistret från Spiris och föreslår vilken kund varje medlem utan koppling hör till: först på
+                kundnummer = ägar-id, sedan personnummer = kundens person-/organisationsnummer, sedan e-post och sist namn.
+                Bara entydiga träffar föreslås. Du går igenom förslagen och bara de du bockar i sparas; träffar på e-post och namn
+                är inte förvalda. Befintliga kopplingar ändras inte, men deras kundnummer uppdateras. Kunderna i Spiris ändras inte.
             </MudText>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LinkMembers" Disabled="busy"
-                       StartIcon="@Icons.Material.Filled.Link">Hämta kund-ID från Spiris</MudButton>
-            @if (linkResult is { } r)
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="PreviewLinks" Disabled="busy"
+                       StartIcon="@Icons.Material.Filled.Search">Sök kundnummer i Spiris</MudButton>
+            @if (preview is { } p)
             {
                 <MudSimpleTable Dense="true" Bordered="false" Class="mt-3">
                     <tbody>
-                        <tr><td>Kunder i Spiris</td><td>@r.Customers</td></tr>
-                        <tr><td>Nya kopplingar på kundnummer</td><td>@r.ByCustomerNumber</td></tr>
-                        <tr><td>Nya kopplingar på personnummer</td><td>@r.ByPersonalNumber</td></tr>
-                        <tr><td>Redan kopplade</td><td>@r.AlreadyLinked@(r.NumbersUpdated > 0 ? $" ({r.NumbersUpdated} fick nytt kundnummer)" : "")</td></tr>
-                        <tr><td>Utan träff</td><td>@r.Unmatched.Count</td></tr>
-                        <tr><td>Flera möjliga kunder</td><td>@r.Ambiguous.Count</td></tr>
-                        @if (r.LinkMissing.Count > 0) { <tr><td>Kopplade till en kund som inte finns kvar</td><td>@r.LinkMissing.Count</td></tr> }
+                        <tr><td>Kunder i Spiris</td><td>@p.Customers</td></tr>
+                        <tr><td>Redan kopplade medlemmar</td><td>@p.AlreadyLinked</td></tr>
+                        <tr><td>Förslag</td><td>@p.Proposals.Count</td></tr>
+                        <tr><td>Utan träff</td><td>@p.Unmatched.Count</td></tr>
+                        <tr><td>Flera möjliga kunder</td><td>@p.Ambiguous.Count</td></tr>
+                        @if (p.LinkMissing.Count > 0) { <tr><td>Kopplade till en kund som inte finns kvar</td><td>@p.LinkMissing.Count</td></tr> }
                     </tbody>
                 </MudSimpleTable>
-                @foreach (var (title, names) in new[] { ("Flera möjliga kunder", r.Ambiguous), ("Kunden finns inte kvar i Spiris", r.LinkMissing), ("Utan träff", r.Unmatched) })
+                @if (p.Proposals.Count > 0)
+                {
+                    <MudTable Items="p.Proposals" Dense="true" Hover="true" Class="mt-3" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>
+                                <MudCheckBox T="bool" Value="@(chosen.Count == p.Proposals.Count)" ValueChanged="SelectAll" Dense="true" />
+                            </MudTh>
+                            <MudTh>Medlem</MudTh>
+                            <MudTh>Kund i Spiris</MudTh>
+                            <MudTh>Träff på</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd><MudCheckBox T="bool" Value="@chosen.Contains(context)" ValueChanged="v => Toggle(context, v)" Dense="true" /></MudTd>
+                            <MudTd DataLabel="Medlem">@context.MemberLabel</MudTd>
+                            <MudTd DataLabel="Kund i Spiris">@context.CustomerNumber @context.CustomerName</MudTd>
+                            <MudTd DataLabel="Träff på">
+                                <MudChip T="string" Size="Size.Small" Color="@(context.IsSure ? Color.Success : Color.Warning)">@KindText(context.Kind)</MudChip>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ApplyLinks" Disabled="@(busy || chosen.Count == 0)"
+                               StartIcon="@Icons.Material.Filled.Link" Class="mt-2">Koppla valda (@chosen.Count)</MudButton>
+                }
+                @foreach (var (title, names) in new[] { ("Flera möjliga kunder", p.Ambiguous), ("Kunden finns inte kvar i Spiris", p.LinkMissing), ("Utan träff", p.Unmatched) })
                 {
                     if (names.Count == 0) continue;
                     <MudExpansionPanels Elevation="0" Class="mt-2">
@@ -147,20 +180,53 @@ else
     private string? newSecret;
     private string redirectUri = "";
     private bool busy;
-    private SpirisLinkResult? linkResult;
+    private SpirisLinkPreview? preview;
+    private HashSet<SpirisLinkProposal> chosen = [];
 
-    private async Task LinkMembers()
+    private static string KindText(SpirisMatchKind k) => k switch
     {
+        SpirisMatchKind.CustomerNumber => "Kundnummer",
+        SpirisMatchKind.PersonalNumber => "Personnummer",
+        SpirisMatchKind.Email => "E-post",
+        _ => "Namn",
+    };
+
+    private void Toggle(SpirisLinkProposal p, bool on)
+    {
+        if (on) chosen.Add(p); else chosen.Remove(p);
+    }
+
+    private void SelectAll(bool on) => chosen = on && preview is not null ? [.. preview.Proposals] : [];
+
+    private async Task PreviewLinks()
+    {
+        busy = true;
+        try
+        {
+            preview = await SpirisLinks.PreviewLinksAsync();
+            // Sure matches are ticked; e-mail and name only suggest and must be ticked by hand.
+            chosen = [.. preview.Proposals.Where(x => x.IsSure)];
+            if (preview.Proposals.Count == 0) Snackbar.Add("Inga nya träffar.", Severity.Info);
+        }
+        catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { busy = false; }
+    }
+
+    private async Task ApplyLinks()
+    {
+        if (chosen.Count == 0) return;
         if (!await Dialogs.ConfirmAsync("Koppla medlemmar till Spiris",
-                "Medlemmar som inte redan är kopplade matchas mot kunderna i Spiris på kundnummer och personnummer, och träffarna kopplas ihop. "
-                + "Kunderna i Spiris ändras inte.",
+                $"{chosen.Count} medlemmar kopplas till de valda kunderna i Spiris. Kunderna i Spiris ändras inte.",
                 "Koppla")) return;
         busy = true;
         try
         {
-            linkResult = await SpirisLinks.LinkAllAsync();
-            var added = linkResult.ByCustomerNumber + linkResult.ByPersonalNumber;
-            Snackbar.Add(added == 0 ? "Inga nya kopplingar." : $"{added} medlemmar kopplades till kunder i Spiris.", Severity.Success);
+            var r = await SpirisLinks.ApplyLinksAsync(chosen.ToList());
+            Snackbar.Add(r.Linked == 0 ? "Inga nya kopplingar." : $"{r.Linked} medlemmar kopplades till kunder i Spiris.", Severity.Success);
+            if (r.NumbersUpdated > 0) Snackbar.Add($"{r.NumbersUpdated} kopplade medlemmar fick nytt kundnummer.", Severity.Info);
+            foreach (var skipped in r.Skipped) Snackbar.Add(skipped, Severity.Warning);
+            preview = null;
+            chosen = [];
         }
         catch (IntegrationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { busy = false; }

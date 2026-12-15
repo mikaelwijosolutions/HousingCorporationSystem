@@ -23,6 +23,12 @@ public class IntegrationConnection
     public string? AuthorizeExtraParameters { get; set; }
     public string? ApiBaseUrl { get; set; }
 
+    // ---- What is sent automatically (Spiris), all off by default ----
+    /// <summary>Update the linked customer when Systemadmin/Administratör saves changes to a member.</summary>
+    public bool PushMemberEdits { get; set; }
+    /// <summary>Update the linked customer when an administrator approves a member's change request.</summary>
+    public bool PushApprovedChangeRequests { get; set; }
+
     // ---- Tokens from the connect flow ----
     public string? AccessTokenEncrypted { get; set; }
     public string? RefreshTokenEncrypted { get; set; }
