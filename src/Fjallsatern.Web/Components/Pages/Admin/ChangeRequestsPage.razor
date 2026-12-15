@@ -10,6 +10,7 @@
 @inject Fjallsatern.Core.Security.IFieldProtector Protector
 @inject StaffUsers Staff
 @inject SmtpEmailSender Mail
+@inject SpirisMemberSync SpirisSync
 @inject NavigationManager Nav
 
 <PageTitle>Ändringsförfrågningar</PageTitle>
@@ -275,8 +276,21 @@ else
         await ApplyConfirmedAsync(id);
     }
 
-    private async Task ApplyConfirmedAsync(int id) => await DecideAsync(id, async (db, who) => await MemberChangeRequests.ApplyAsync(db, id, who),
-                                                               "Ändringen är genomförd.");
+    private async Task ApplyConfirmedAsync(int id)
+    {
+        // What the member had before, to send only the changed fields to Spiris once the change is saved here.
+        var row = rows?.FirstOrDefault(r => r.Request.Id == id);
+        var applied = false;
+        await DecideAsync(id, async (db, who) =>
+        {
+            var errors = await MemberChangeRequests.ApplyAsync(db, id, who);
+            applied = errors.Count == 0;
+            return errors;
+        }, "Ändringen är genomförd.");
+        if (applied && row is not null
+            && await SpirisSync.PushAsync(row.Request.MemberId, row.Current, ContactDetails.Of(row.Request), SpirisPushReason.ChangeRequest) is { } pushed)
+            Snackbar.Add(pushed.Message, pushed.Severity);
+    }
 
     private async Task RejectAsync(int id)
     {

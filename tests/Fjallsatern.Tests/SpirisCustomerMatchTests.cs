@@ -69,4 +69,27 @@ public class SpirisCustomerMatchTests
         var outcome = FindMatches([new MemberKey(1, "x", null, null)], [C("a", "1", "6001011234")]);
         Assert.Equal(new[] { 1 }, outcome.Unmatched);
     }
+
+    [Fact]
+    public void Falls_back_to_email_then_name_as_suggestions()
+    {
+        var byEmail = FindMatches([new MemberKey(1, "x", null, null, "Anna@Exempel.se", "Anna", "Berg")],
+                                  [new SpirisCustomer("a", "1", null, "Någon annan", true, "anna@exempel.se")]);
+        var e = Assert.Single(byEmail.Matches);
+        Assert.Equal(SpirisMatchKind.Email, e.Kind);
+
+        var byName = FindMatches([new MemberKey(1, "x", null, null, null, "Anna", "Berg")],
+                                 [new SpirisCustomer("a", "1", null, "berg  anna", true)]);
+        var n = Assert.Single(byName.Matches);
+        Assert.Equal(SpirisMatchKind.Name, n.Kind);
+    }
+
+    [Fact]
+    public void Two_customers_with_the_same_name_are_ambiguous()
+    {
+        var outcome = FindMatches([new MemberKey(1, "x", null, null, null, "Anna", "Berg")],
+                                  [new SpirisCustomer("a", "1", null, "Anna Berg", true), new SpirisCustomer("b", "2", null, "Berg Anna", true)]);
+        Assert.Empty(outcome.Matches);
+        Assert.Equal(new[] { 1 }, outcome.Ambiguous);
+    }
 }

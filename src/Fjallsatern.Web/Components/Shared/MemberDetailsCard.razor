@@ -10,6 +10,7 @@
 @inject AuthenticationStateProvider Auth
 @inject ISnackbar Snackbar
 @inject AdminInboxSignal Inbox
+@inject SpirisMemberSync SpirisSync
 
 <MudPaper Class="pa-4">
     <MudStack Row="true" AlignItems="AlignItems.Center">
@@ -218,6 +219,7 @@
             await using var db = Staff ? await Data.OpenAsync() : await Data.OpenOwnAsync();
             if (isDirect)
             {
+                var before = ContactDetails.Of(Member);
                 var errors = await MemberEditing.SaveAsync(db, Protector, Member.Id, edit);
                 if (errors.Count > 0)
                 {
@@ -226,6 +228,10 @@
                 }
                 Logger.LogInformation("Audit: {User} changed member {MemberId}", user.Identity?.Name, Member.Id);
                 Snackbar.Add("Uppgifterna är sparade.", Severity.Success);
+                // Sent after the save, so a Spiris error never stops the change here (setting on Integrationer).
+                var after = new ContactDetails(edit.FirstName, edit.LastName, edit.StreetAddress, edit.PostalAddress, edit.Email, edit.Phone, edit.MobilePhone);
+                if (await SpirisSync.PushAsync(Member.Id, before, after, SpirisPushReason.MemberEdit) is { } pushed)
+                    Snackbar.Add(pushed.Message, pushed.Severity);
             }
             else
             {

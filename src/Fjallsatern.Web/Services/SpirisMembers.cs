@@ -12,15 +12,24 @@ namespace Fjallsatern.Web.Services;
 public class SpirisMembers(SpirisClient spiris, MemberData data, IFieldProtector protector,
                            AuthenticationStateProvider auth, ILogger<SpirisMembers> logger)
 {
-    /// <summary>Matches every active member without a link (customer number = Ägar-id, then personnummer).</summary>
-    public async Task<SpirisLinkResult> LinkAllAsync(CancellationToken ct = default)
+    /// <summary>Proposes links for every active member without one (customer number, personnummer, e-mail, name). Saves nothing.</summary>
+    public async Task<SpirisLinkPreview> PreviewLinksAsync(CancellationToken ct = default)
+    {
+        await RequireSystemAdminAsync();
+        var customers = await spiris.GetCustomersAsync(ct);
+        await using var db = await data.OpenAsync(ct);
+        return await SpirisCustomers.PreviewAsync(db, customers, protector, ct);
+    }
+
+    /// <summary>Saves the links the administrator ticked, after checking them again against Spiris and the register.</summary>
+    public async Task<SpirisLinkResult> ApplyLinksAsync(IReadOnlyCollection<SpirisLinkProposal> chosen, CancellationToken ct = default)
     {
         var me = await RequireSystemAdminAsync();
         var customers = await spiris.GetCustomersAsync(ct);
         await using var db = await data.OpenAsync(ct);
-        var result = await SpirisCustomers.LinkAllAsync(db, customers, protector, ct);
-        logger.LogInformation("Audit: {User} linked members to Spiris customers: {ByNumber} by customer number, {ByPnr} by personnummer, {Unmatched} unmatched, {Ambiguous} ambiguous",
-                              me, result.ByCustomerNumber, result.ByPersonalNumber, result.Unmatched.Count, result.Ambiguous.Count);
+        var result = await SpirisCustomers.ApplyAsync(db, customers, chosen.Select(p => (p.MemberId, p.CustomerId)).ToList(), ct);
+        logger.LogInformation("Audit: {User} linked {Linked} members to Spiris customers ({Sure} by customer number/personnummer, {Suggested} by e-mail/name), {Skipped} skipped",
+                              me, result.Linked, chosen.Count(p => p.IsSure), chosen.Count(p => !p.IsSure), result.Skipped.Count);
         return result;
     }
 

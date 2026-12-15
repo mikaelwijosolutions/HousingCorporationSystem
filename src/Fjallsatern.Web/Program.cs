@@ -47,6 +47,7 @@ builder.Services.AddScoped<ArrivalNotifier>();
 builder.Services.AddScoped<StaffUsers>();
 builder.Services.AddScoped<RentalWorkflow>();
 builder.Services.AddScoped<SpirisMembers>();
+builder.Services.AddScoped<SpirisMemberSync>();
 
 // ---- External systems (OAuth2), e.g. Spiris ----
 builder.Services.AddSingleton(TimeProvider.System);

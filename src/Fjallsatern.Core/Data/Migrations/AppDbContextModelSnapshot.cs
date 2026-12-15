@@ -577,6 +577,12 @@ namespace Fjallsatern.Core.Data.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<bool>("PushApprovedChangeRequests")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("PushMemberEdits")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("RefreshTokenEncrypted")
                         .HasColumnType("longtext");
 
