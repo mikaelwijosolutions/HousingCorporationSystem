@@ -62,6 +62,8 @@ public class OAuth2Service(ScopedDbContextFactory dbFactory, IFieldProtector pro
         row.Scopes = Clean(settings.Scopes);
         row.AuthorizeExtraParameters = Clean(settings.AuthorizeExtraParameters)?.TrimStart('&', '?');
         row.ApiBaseUrl = Clean(settings.ApiBaseUrl);
+        row.PushMemberEdits = settings.PushMemberEdits;
+        row.PushApprovedChangeRequests = settings.PushApprovedChangeRequests;
         if (!string.IsNullOrWhiteSpace(newClientSecret))
         {
             row.ClientSecretEncrypted = protector.Encrypt(newClientSecret.Trim());

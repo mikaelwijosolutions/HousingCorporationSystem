@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Fjallsatern.Core.Integrations;
 
@@ -53,7 +55,8 @@ public class SpirisClient(OAuth2Service oauth, HttpClient http)
                     var id = Str(c, "Id");
                     if (string.IsNullOrEmpty(id)) continue;
                     result.Add(new SpirisCustomer(id, Str(c, "CustomerNumber"), Str(c, "CorporateIdentityNumber"),
-                                                  Str(c, "Name") ?? "", !c.TryGetProperty("IsActive", out var a) || a.ValueKind != JsonValueKind.False));
+                                                  Str(c, "Name") ?? "", !c.TryGetProperty("IsActive", out var a) || a.ValueKind != JsonValueKind.False,
+                                                  Str(c, "EmailAddress")));
                 }
                 totalPages = root.TryGetProperty("Meta", out var meta) && meta.TryGetProperty("TotalNumberOfPages", out var tp)
                              && tp.TryGetInt32(out var n) ? n : (data.GetArrayLength() < pageSize ? page : page + 1);
@@ -62,6 +65,25 @@ public class SpirisClient(OAuth2Service oauth, HttpClient http)
             if (page >= totalPages) break;
         }
         return result;
+    }
+
+    /// <summary>One customer as Spiris stores it, to change some fields and send it back with <see cref="UpdateCustomerAsync"/>.</summary>
+    public async Task<JsonObject> GetCustomerAsync(string customerId, CancellationToken ct = default)
+    {
+        using var res = await SendAsync(HttpMethod.Get, $"customers/{Uri.EscapeDataString(customerId)}", ct);
+        var json = await res.Content.ReadAsStringAsync(ct);
+        try
+        {
+            return JsonNode.Parse(json) as JsonObject ?? throw new IntegrationException("Oväntat svar från Spiris (kunden).");
+        }
+        catch (JsonException ex) { throw new IntegrationException("Oväntat svar från Spiris.", ex); }
+    }
+
+    /// <summary>Replaces the customer in Spiris (PUT customers/{id}) with the given, complete customer.</summary>
+    public async Task UpdateCustomerAsync(string customerId, JsonObject customer, CancellationToken ct = default)
+    {
+        using var content = new StringContent(customer.ToJsonString(), Encoding.UTF8, "application/json");
+        using var _ = await SendAsync(HttpMethod.Put, $"customers/{Uri.EscapeDataString(customerId)}", ct, content);
     }
 
     private static string? Str(JsonElement e, string name) =>
