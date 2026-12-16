@@ -170,6 +170,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(t => t.Price).HasPrecision(12, 2);
             e.Property(t => t.Note).HasMaxLength(200);
             e.Property(t => t.RecordedBy).HasMaxLength(256);
+            e.Property(t => t.BoardApprovedBy).HasMaxLength(256);
+            e.Property(t => t.FromConfirmedVia).HasMaxLength(20);
+            e.Property(t => t.ToConfirmedVia).HasMaxLength(20);
             e.HasQueryFilter(t => ScopeIsStaff);
         });
 
@@ -195,6 +198,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(i => i.PriceText).HasMaxLength(60);
             e.Property(i => i.AgreedPriceText).HasMaxLength(60);
             e.Property(i => i.Message).HasMaxLength(1000);
+            e.Property(i => i.BoardDecidedBy).HasMaxLength(256);
+            e.Property(i => i.BoardDeclineReason).HasMaxLength(500);
             // The member who registered it and the owner of the listing.
             e.HasQueryFilter(i => ScopeIsStaff || i.MemberId == ScopeMemberId
                 || Set<ShareListing>().Any(l => l.Id == i.ListingId && l.SellerMemberId == ScopeMemberId));

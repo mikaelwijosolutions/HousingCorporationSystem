@@ -8,6 +8,7 @@
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 @inject NavigationManager Nav
+@inject TransferConfirmationSender Confirmations
 
 <PageTitle>Sälj eller överlåt andel</PageTitle>
 
@@ -96,16 +97,39 @@ else
                     </MudItem>
                     <MudItem xs="12"><MudTextField @bind-Value="req.Note" Label="Anmärkning" MaxLength="200" /></MudItem>
                     <MudItem xs="12">
+                        <MudCheckBox @bind-Value="boardApproved" Label="Styrelsen har godkänt överlåtelsen och köparen som medlem (stadgarna § 5 och § 27)" />
+                    </MudItem>
+                    @if (boardApproved)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <MudDatePicker @bind-Date="boardDate" Label="Datum för styrelsens beslut" DateFormat="yyyy-MM-dd" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="boardBy" Label="Beslut" MaxLength="200" HelperText="T.ex. styrelsemöte 2027-01-10, § 5" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12">
                         <MudCheckBox @bind-Value="req.MarkFormerWhenNoShares" Label="Säljare som inte har någon andel kvar blir tidigare medlemmar" />
                     </MudItem>
                 </MudGrid>
+                @if (unpaid.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                        Obetalda årsavgifter på andelen: @string.Join("; ", unpaid.Select(f => $"{f.Year} {f.Amount:N0} kr ({f.MemberName})")).
+                        Köparen blir ansvarig för dem tillsammans med säljaren (stadgarna § 25).
+                    </MudAlert>
+                }
+                <MudText Typo="Typo.body2" Class="mt-2">
+                    Efter överlåtelsen får säljare och köpare föreningens bekräftelse (§ 26) med e-post; de som saknar e-post
+                    hamnar under Styrelsen, Bekräftelser att skicka, för brev.
+                </MudText>
                 <MudText Typo="Typo.body2" Class="mt-2">
                     Fakturor som redan är skapade ligger kvar på säljaren. Årets avgift faktureras den nya huvudägaren nästa gång
                     fakturorna skapas, om andelen inte redan är fakturerad för året.
                 </MudText>
                 <MudStack Row="true" Class="mt-3">
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" StartIcon="@Icons.Material.Filled.SwapHoriz"
-                               Disabled="busy || req.LeavingMemberIds.Count == 0 || date is null || (buyerExisting && buyerPick is null)">Genomför överlåtelsen</MudButton>
+                               Disabled="busy || req.LeavingMemberIds.Count == 0 || date is null || (buyerExisting && buyerPick is null) || !boardApproved || boardDate is null">Genomför överlåtelsen</MudButton>
                     <MudButton Variant="Variant.Text" Href="@(From is int f2 ? $"admin/medlemmar/{f2}" : $"admin/andelar/{ShareId}")" Disabled="busy">Avbryt</MudButton>
                 </MudStack>
             </MudPaper>
@@ -138,6 +162,10 @@ else
     private bool buyerExisting;
     private MemberPick? buyerPick;
     private List<OwnershipTransfer> history = [];
+    private List<UnpaidFee> unpaid = [];
+    private bool boardApproved;
+    private DateTime? boardDate = DateTime.Today;
+    private string? boardBy;
 
     public sealed record MemberPick(int Id, string Code, string Name, bool Former)
     {
@@ -162,6 +190,7 @@ else
             .SingleOrDefaultAsync(s => s.Id == ShareId);
         history = await db.OwnershipTransfers.AsNoTracking().Where(t => t.ShareId == ShareId)
             .OrderByDescending(t => t.TransferredOn).ThenByDescending(t => t.Id).ToListAsync();
+        unpaid = await ShareTransfers.UnpaidFeesAsync(db, ShareId);
         loaded = true;
         req = new ShareTransferRequest { ShareId = ShareId };
         if (share is null) return;
@@ -203,7 +232,9 @@ else
         req.BuyerMemberId = buyerExisting ? buyerPick?.Id : null;
         if (buyerExisting && req.BuyerMemberId is null) return;
         req.TransferredOn = date is DateTime d ? DateOnly.FromDateTime(d) : null;
-        if (share is null) return;
+        if (share is null || !boardApproved || boardDate is null) return;
+        req.BoardApprovedOn = DateOnly.FromDateTime(boardDate.Value);
+        req.BoardApprovedBy = string.IsNullOrWhiteSpace(boardBy) ? $"Registrerat av {user.Identity?.Name}" : $"{boardBy.Trim()} (registrerat av {user.Identity?.Name})";
         var leaving = share.Ownerships.Where(o => req.LeavingMemberIds.Contains(o.MemberId))
             .Select(o => $"Lämnar: {o.Member?.FullName} ({o.Member?.MemberCode}), {CategoryLabel(o.Category)}").ToList();
         var staying = share.Ownerships.Where(o => !req.LeavingMemberIds.Contains(o.MemberId))
@@ -222,6 +253,7 @@ else
                 + (req.MarkFormerWhenNoShares ? " Säljare som inte har någon andel kvar blir tidigare medlemmar." : ""),
                 "Genomför överlåtelsen", leaving.Concat(staying).Concat(rentalLines),
                 warning: (pledged ? "Andelen är pantsatt och pantsättningen tas bort. " : "")
+                         + (unpaid.Count > 0 ? "Det finns obetalda årsavgifter på andelen som köparen blir ansvarig för. " : "")
                          + (rentals.BookingsKept.Count > 0 ? "Godkända uthyrningar ligger kvar: köparen kan inte använda de veckorna. " : "")
                          + "Överlåtelsen registreras direkt i medlemsregistret och kan inte ångras med en knapp.")) return;
         busy = true;
@@ -237,6 +269,10 @@ else
             Logger.LogInformation("Audit: {User} transferred share {Share} from members {From} to member {To}",
                 user.Identity?.Name, ShareId, string.Join(",", req.LeavingMemberIds), result.BuyerMemberId);
             Snackbar.Add($"Andel {share?.SearchCode} är överlåten.", Severity.Success);
+            var mailed = await Confirmations.SendAsync(result.Transfers);
+            var letters = result.Transfers.Count * 2 - mailed;
+            Snackbar.Add(letters == 0 ? "Bekräftelsen är skickad med e-post till säljare och köpare."
+                : $"{mailed} bekräftelser skickades med e-post. {letters} ska skickas med brev, se Styrelsen.", Severity.Info);
             if (rentals.OffersToRemove.Count > 0)
                 Snackbar.Add($"Borttaget från uthyrning: {string.Join("; ", rentals.OffersToRemove)}.", Severity.Info);
             if (result.MarkedFormer.Count > 0)

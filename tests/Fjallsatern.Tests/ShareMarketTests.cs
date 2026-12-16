@@ -15,6 +15,8 @@ public class ShareMarketTests
         LookupKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
     });
 
+    private static readonly ShareActor Board = new("Styrelseledamot (styrelsen)", false);
+
     private static void Ok(MarketResult r) => Assert.True(r.Succeeded, string.Join(" ", r.Errors));
 
     [Fact]
@@ -37,7 +39,17 @@ public class ShareMarketTests
         Assert.Null(interest.Contact);
         Ok(await market.AcceptInterestAsync(t.AnnaId, interest.Id));
 
+        // The board must approve the transfer before the parties can confirm it (stadgar § 27).
+        Assert.False((await market.ConfirmAsync(t.BertilId, interest.Id)).Succeeded);
+        var pending = Assert.Single(await market.BoardPendingAsync());
+        Assert.Equal((t.BertilId, true), (pending.BuyerMemberId, pending.BuyerOwnsShares));
+        var approved = await market.BoardApproveAsync(interest.Id, Board);
+        Ok(approved);
+        Assert.Equal(MarketEventKind.BoardApproved, approved.Event!.Kind);
+        Assert.Empty(await market.BoardPendingAsync());
+
         var (_, interested) = await market.MineAsync(t.BertilId);
+        Assert.True(interested[0].MyInterest!.BoardApproved);
         Assert.Equal("Anna A", Assert.Single(interested).SellerContact?.Name);
         Assert.Equal("140 000", interested[0].MyInterest!.AgreedPriceText);
 
@@ -55,7 +67,12 @@ public class ShareMarketTests
         var row = await check.Ownerships.SingleAsync(o => o.ShareId == 101);
         Assert.Equal((t.BertilId, "140 000", 140000m), (row.MemberId, row.PriceText, row.Price));
         Assert.Equal(ListingStatus.Completed, (await check.ShareListings.SingleAsync()).Status);
-        Assert.Equal(ShareMarket.RecordedBy, (await check.OwnershipTransfers.SingleAsync()).RecordedBy);
+        var transfer = await check.OwnershipTransfers.SingleAsync();
+        Assert.Equal(ShareMarket.RecordedBy, transfer.RecordedBy);
+        Assert.Equal("Styrelseledamot (styrelsen)", transfer.BoardApprovedBy);
+        Assert.NotNull(transfer.BoardApprovedOn);
+        Assert.True(transfer.ConfirmationRequired);
+        Assert.Equal(new[] { transfer.Id }, done.Event.TransferIds);
         Assert.Equal(MemberStatus.Former, (await check.Members.SingleAsync(m => m.Id == t.AnnaId)).Status);
         Assert.Empty(await market.ListingsAsync(t.BertilId));
     }
@@ -74,8 +91,11 @@ public class ShareMarketTests
 
         var interestId = (await market.MineAsync(t.AnnaId)).Mine.Single().Interests.Single().Id;
         Ok(await market.AcceptInterestAsync(t.AnnaId, interestId));
+        Ok(await market.BoardApproveAsync(interestId, Board));
         Ok(await market.ConfirmAsync(t.AnnaId, interestId));
-        Ok(await market.ConfirmAsync(t.BertilId, interestId));
+        var swapDone = await market.ConfirmAsync(t.BertilId, interestId);
+        Ok(swapDone);
+        Assert.Equal(2, swapDone.Event!.TransferIds!.Count);
 
         using var check = t.Factory.Create(DataScope.Staff);
         Assert.Equal(t.BertilId, (await check.Ownerships.SingleAsync(o => o.ShareId == 101)).MemberId);
@@ -142,19 +162,21 @@ public class ShareMarketTests
         Ok(await market.RegisterInterestAsync(t.BertilId, listingId, null, null, null, new ShareActor("bertil", false)));
         var interestId = (await market.MineAsync(t.AnnaId)).Mine.Single().Interests.Single().Id;
         Ok(await market.AcceptInterestAsync(t.AnnaId, interestId, admin));
+        Ok(await market.BoardApproveAsync(interestId, Board));
         Ok(await market.ConfirmAsync(t.AnnaId, interestId, admin));
         Ok(await market.ConfirmAsync(t.BertilId, interestId, new ShareActor("bertil", false)));
 
         using var db = t.Factory.Create(DataScope.Staff);
         var log = await db.ShareEvents.OrderBy(e => e.Id).ToListAsync();
-        Assert.Equal(new[] { "listing.created", "interest.registered", "interest.accepted", "deal.confirmed", "deal.confirmed", "transfer", "deal.completed" },
+        Assert.Equal(new[] { "listing.created", "interest.registered", "interest.accepted", "board.approved", "deal.confirmed", "deal.confirmed", "transfer", "deal.completed" },
                      log.Select(e => e.Action));
         Assert.All(log, e => Assert.Equal((int?)101, e.ShareId));
         var created = log[0];
         Assert.Equal(("admin@example.com", true, t.AnnaId, "Anna A", "0101000000"),
                      (created.Actor, created.ByAdministrator, created.MemberId!.Value, created.MemberName, created.SearchCode));
         Assert.False(log[1].ByAdministrator);
-        Assert.Equal(ShareMarket.RecordedBy, log[5].Actor);
+        Assert.Equal("Styrelseledamot (styrelsen)", log[3].Actor);
+        Assert.Equal(ShareMarket.RecordedBy, log[6].Actor);
 
         // Members never see the log.
         using var member = t.Factory.Create(DataScope.ForMember(t.BertilId));
@@ -221,6 +243,7 @@ public class ShareMarketTests
         Ok(await market.RegisterInterestAsync(t.AnnaId, listingId, null, null, null));
         var interestId = (await market.MineAsync(brffs)).Mine.Single().Interests.Single().Id;
         Ok(await market.AcceptInterestAsync(brffs, interestId));
+        Ok(await market.BoardApproveAsync(interestId, Board));
         Ok(await market.ConfirmAsync(brffs, interestId));
         Ok(await market.ConfirmAsync(t.AnnaId, interestId));
 
@@ -228,5 +251,57 @@ public class ShareMarketTests
         var row = await check.Ownerships.SingleAsync(o => o.ShareId == 102);
         Assert.Equal((t.AnnaId, OwnerCategory.Invoiced), (row.MemberId, row.Category));
         Assert.Equal(brffs, (await check.Ownerships.SingleAsync(o => o.ShareId == 101)).MemberId);
+    }
+
+    [Fact]
+    public async Task Board_can_decline_with_a_reason_and_the_listing_opens_again()
+    {
+        using var t = new TestDb();
+        var market = new ShareMarket(t.Factory, Protector);
+        Ok(await market.CreateListingAsync(t.AnnaId, 101, ListingKind.Sale, "100 000", null));
+        var listingId = (await market.ListingsAsync(t.BertilId)).Single().Id;
+        Ok(await market.RegisterInterestAsync(t.BertilId, listingId, null, null, null));
+        var interestId = (await market.MineAsync(t.AnnaId)).Mine.Single().Interests.Single().Id;
+        Ok(await market.AcceptInterestAsync(t.AnnaId, interestId));
+
+        Assert.False((await market.BoardDeclineAsync(interestId, "  ", Board)).Succeeded); // a reason is required
+        var declined = await market.BoardDeclineAsync(interestId, "Köparen har obetalda skulder till föreningen", Board);
+        Ok(declined);
+        Assert.Equal(MarketEventKind.BoardDeclined, declined.Event!.Kind);
+        Assert.Equal(new[] { t.BertilId, t.AnnaId }, declined.Event.NotifyMemberIds);
+        Assert.Equal("Köparen har obetalda skulder till föreningen", declined.Event.Reason);
+
+        var (_, interested) = await market.MineAsync(t.BertilId);
+        Assert.Equal(InterestStatus.BoardDeclined, interested.Single().MyInterest!.Status);
+        Assert.Equal(ListingStatus.Open, interested.Single().Status);
+        Assert.False((await market.ConfirmAsync(t.BertilId, interestId)).Succeeded);
+        Assert.False((await market.BoardApproveAsync(interestId, Board)).Succeeded);
+        using var db = t.Factory.Create(DataScope.Staff);
+        Assert.Equal(0, await ShareMarket.CountBoardPendingAsync(db));
+        Assert.Equal(t.AnnaId, (await db.Ownerships.SingleAsync(o => o.ShareId == 101)).MemberId);
+    }
+
+    [Fact]
+    public async Task Parties_and_board_see_unpaid_fees_on_the_share()
+    {
+        using var t = new TestDb();
+        var market = new ShareMarket(t.Factory, Protector);
+        using (var db = t.Factory.Create(DataScope.Staff))
+        {
+            var o = await db.Ownerships.SingleAsync(x => x.ShareId == 101);
+            db.Invoices.Add(new Invoice { OwnershipId = o.Id, MemberId = o.MemberId, Year = 2026, Weeks = 1, Amount = 2700, DueDate = new DateOnly(2026, 1, 31) });
+            await db.SaveChangesAsync();
+        }
+        Ok(await market.CreateListingAsync(t.AnnaId, 101, ListingKind.Sale, "100 000", null));
+        var listingId = (await market.ListingsAsync(t.BertilId)).Single().Id;
+        Assert.False((await market.ListingsAsync(t.BertilId)).Single().HasUnpaidFees); // not before a deal
+        Ok(await market.RegisterInterestAsync(t.BertilId, listingId, null, null, null));
+        var interestId = (await market.MineAsync(t.AnnaId)).Mine.Single().Interests.Single().Id;
+        Ok(await market.AcceptInterestAsync(t.AnnaId, interestId));
+
+        Assert.True((await market.MineAsync(t.BertilId)).Interested.Single().HasUnpaidFees);
+        Assert.True((await market.MineAsync(t.AnnaId)).Mine.Single().HasUnpaidFees);
+        var fee = Assert.Single(Assert.Single(await market.BoardPendingAsync()).UnpaidFees);
+        Assert.Equal((2026, 2700m, "Anna A"), (fee.Year, fee.Amount, fee.MemberName));
     }
 }

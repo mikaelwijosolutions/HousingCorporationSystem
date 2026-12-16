@@ -698,6 +698,9 @@ namespace Fjallsatern.Core.Data.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<DateTime?>("NoticeByEmailSince")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("PersonalNumberEncrypted")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -922,8 +925,25 @@ namespace Fjallsatern.Core.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
+                    b.Property<string>("BoardApprovedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<DateTime?>("BoardApprovedOn")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("ConfirmationRequired")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<int>("FromCategory")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("FromConfirmedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("FromConfirmedVia")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
 
                     b.Property<int>("FromMemberId")
                         .HasColumnType("int");
@@ -962,6 +982,13 @@ namespace Fjallsatern.Core.Data.Migrations
 
                     b.Property<int>("ToCategory")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("ToConfirmedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ToConfirmedVia")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
 
                     b.Property<int>("ToMemberId")
                         .HasColumnType("int");
@@ -1266,6 +1293,17 @@ namespace Fjallsatern.Core.Data.Migrations
                     b.Property<string>("AgreedPriceText")
                         .HasMaxLength(60)
                         .HasColumnType("varchar(60)");
+
+                    b.Property<DateTime?>("BoardApprovedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("BoardDecidedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("BoardDeclineReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
 
                     b.Property<DateTime?>("BuyerConfirmedAtUtc")
                         .HasColumnType("datetime(6)");

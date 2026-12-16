@@ -1,0 +1,12 @@
+@inherits LayoutComponentBase
+
+@* A bare page for printing (letters, address lists): no menu or header. *@
+<div class="fs-print">
+    @Body
+</div>
+<style>
+    body { background: #fff; }
+    .fs-print { max-width: 720px; margin: 24px auto; padding: 0 24px; font-family: Georgia, "Times New Roman", serif; font-size: 12pt; color: #000; }
+    .fs-print .fs-noprint { font-family: system-ui, sans-serif; margin-bottom: 24px; }
+    @@media print { .fs-print .fs-noprint { display: none; } .fs-print { margin: 0; } }
+</style>

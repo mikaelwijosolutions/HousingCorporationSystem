@@ -128,6 +128,8 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddDefaultTokenProviders();
 
 builder.Services.AddAuthorizationBuilder().AddAppPolicies();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, BoardAuthorizationHandler>();
+builder.Services.AddScoped<TransferConfirmationSender>();
 
 // ---- E-mail (invitations, password resets): Microsoft 365 via Graph ("GraphMail") or SMTP ("Smtp") ----
 builder.Services.AddSingleton(config.GetSection("Smtp").Get<SmtpOptions>() ?? new());

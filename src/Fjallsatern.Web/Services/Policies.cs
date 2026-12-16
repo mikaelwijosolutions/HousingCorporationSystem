@@ -23,6 +23,8 @@ public static class Policies
     public const string Export = "Export";
     public const string Integrate = "Integrate";
     public const string Member = "Member";
+    /// <summary>Styrelsen: members marked as board members, and Systemadmin/Administratör (see <see cref="BoardAuthorizationHandler"/>).</summary>
+    public const string Board = "Board";
 
     public static AuthorizationBuilder AddAppPolicies(this AuthorizationBuilder b) => b
         .AddPolicy(Staff, p => p.RequireRole(Roles.Administration))
@@ -32,5 +34,6 @@ public static class Policies
         .AddPolicy(Export, p => p.RequireRole(Roles.SystemAdmin, Roles.Export))
         // Integrations belong to Systemadmin only (Mikael, 2026-12-10).
         .AddPolicy(Integrate, p => p.RequireRole(Roles.SystemAdmin))
-        .AddPolicy(Member, p => p.RequireClaim(AppClaimTypes.MemberId));
+        .AddPolicy(Member, p => p.RequireClaim(AppClaimTypes.MemberId))
+        .AddPolicy(Board, p => p.AddRequirements(new BoardRequirement()));
 }
