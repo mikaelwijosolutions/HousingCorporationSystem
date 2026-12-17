@@ -41,6 +41,7 @@ public static class ArrivalText
         if (n.Pets == true) parts.Add("husdjur");
         if (n.LinenSets > 0) parts.Add($"{n.LinenSets} linneset");
         if (n.FirewoodCartons > 0) parts.Add($"{n.FirewoodCartons} {(n.FirewoodCartons == 1 ? "kartong" : "kartonger")} ved");
+        if (n.CleaningOrdered) parts.Add("städning");
         return string.Join(" · ", parts);
     }
 
@@ -64,6 +65,15 @@ public static class ArrivalText
             $"{sv.DateTimeFormat.GetAbbreviatedDayName(d.DayOfWeek).TrimEnd('.')} {d.Day} " +
             $"{sv.DateTimeFormat.GetAbbreviatedMonthName(d.Month).TrimEnd('.')}{(withYear ? $" {d.Year}" : "")}";
         return $"{Day(start, start.Year != end.Year)} – {Day(end, true)}";
+    }
+
+    /// <summary>The time now in Sweden.</summary>
+    public static DateTime NowLocal()
+    {
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm"); }
+        catch (TimeZoneNotFoundException) { tz = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time"); }
+        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz), DateTimeKind.Unspecified);
     }
 
     /// <summary>Today's date in Sweden, whatever time zone the server runs in.</summary>

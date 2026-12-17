@@ -99,6 +99,25 @@ else
                             <MudNumericField @bind-Value="model.FirewoodCartons" Label="Ved, antal kartonger" Min="0" Max="30"
                                              HelperText="@($"{prices.FirewoodCartonPrice} kr/kartong. Hämtas vid servicehuset vid incheckning.")" />
                         </MudItem>
+                        @if (Selected is { } sel)
+                        {
+                            var deadline = CleaningRules.Deadline(prices, sel.Year, sel.WeekNumber);
+                            var open = CleaningRules.IsOpen(prices, sel.Year, sel.WeekNumber, ArrivalText.NowLocal());
+                            <MudItem xs="12">
+                                <MudCheckBox T="bool" @bind-Value="model.CleaningOrdered" Color="Color.Primary" Disabled="!open"
+                                             Label="@($"Vi vill att föreningen städar huset när vi checkar ut{(prices.CleaningPrice > 0 ? $" ({prices.CleaningPrice:N0} kr)" : "")}")" />
+                                <MudText Typo="Typo.caption" Class="d-block ml-10 mud-text-secondary">
+                                    @if (open)
+                                    {
+                                        @($"Städning beställs senast {CleaningRules.Format(deadline)}. Du kan lägga till eller ta bort den här fram till dess.")
+                                    }
+                                    else
+                                    {
+                                        @($"Sista dag att beställa eller avbeställa städning var {CleaningRules.Format(deadline)}. Kontakta receptionen om något ska ändras.")
+                                    }
+                                </MudText>
+                            </MudItem>
+                        }
                     </MudGrid>
 
                     <MudTextField @bind-Value="model.Message" Label="Meddelande" Lines="3" MaxLength="1000" Variant="Variant.Outlined"
@@ -119,7 +138,7 @@ else
             <MudPaper Class="pa-5" Elevation="0" Style="border: 1px solid var(--mud-palette-lines-default)">
                 <MudText Typo="Typo.h6" GutterBottom="true">Bra att veta</MudText>
                 <MudText Typo="Typo.body2" Class="mb-2">Kommer ni inte att använda veckan? Markera ”Vi kommer inte” under <MudLink Href="mina-sidor">Mina sidor</MudLink>.</MudText>
-                <MudText Typo="Typo.body2" Class="mb-2">Ni kan ändra anmälan tills veckan är slut.</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">Ni kan ändra anmälan tills veckan är slut. Städning vid utcheckning kan beställas eller avbeställas fram till @DeadlineRule.</MudText>
                 <MudText Typo="Typo.body2">När ni åker hem gör ni <MudLink Href="utcheckning">utcheckning</MudLink>.</MudText>
             </MudPaper>
         </MudItem>
@@ -141,6 +160,7 @@ else
         public int LinenSets { get; set; }
         public int FirewoodCartons { get; set; }
         public string? Message { get; set; }
+        public bool CleaningOrdered { get; set; }
     }
 
     private List<MyWeek>? weeks;
@@ -152,8 +172,13 @@ else
     private bool canEdit;
     private SettingsValues prices = new();
 
+    /// <summary>"onsdag kl. 23:59", for a Saturday departure.</summary>
+    private string DeadlineRule =>
+        $"{System.Globalization.CultureInfo.GetCultureInfo("sv-SE").DateTimeFormat.GetDayName((DayOfWeek)(((int)DayOfWeek.Saturday - prices.CleaningDeadlineDaysBefore - 1 + 7) % 7))} kl. {prices.CleaningDeadlineTime:HH:mm} innan ni åker";
+
     private MyWeek? Selected => weeks?.FirstOrDefault(w => Key(w) == selectedKey);
-    private int Cost => model.LinenSets * prices.LinenSetPrice + model.FirewoodCartons * prices.FirewoodCartonPrice;
+    private int Cost => model.LinenSets * prices.LinenSetPrice + model.FirewoodCartons * prices.FirewoodCartonPrice
+                        + (model.CleaningOrdered ? prices.CleaningPrice : 0);
     private static string Key(MyWeek w) => $"{w.ShareWeekId}:{w.Year}";
 
     /// <summary>Text shown in the closed select box, with the week's arrival state.</summary>
@@ -209,7 +234,7 @@ else
             {
                 GuestName = n.GuestName, ContactEmail = n.ContactEmail, ContactPhone = n.ContactPhone, Guests = n.Guests,
                 CarRegistration = n.CarRegistration, Pets = n.Pets, LinenSets = n.LinenSets, FirewoodCartons = n.FirewoodCartons,
-                Message = n.Note,
+                Message = n.Note, CleaningOrdered = n.CleaningOrdered,
             }
             : new FormModel { Message = n?.Note };
         model.GuestName ??= member?.FullName;
@@ -228,8 +253,8 @@ else
             await using var db = await Data.OpenOwnAsync();
             await Arrivals.RegisterArrivalAsync(db, week.ShareWeekId, week.Year,
                 new ArrivalDetails(model.GuestName, model.ContactEmail, model.ContactPhone, model.Guests, model.CarRegistration,
-                                   model.Pets, model.LinenSets, model.FirewoodCartons, model.Message),
-                member?.FullName ?? "Medlem", ArrivalText.Today());
+                                   model.Pets, model.LinenSets, model.FirewoodCartons, model.Message, model.CleaningOrdered),
+                member?.FullName ?? "Medlem", ArrivalText.Today(), cleaning: (await Settings.GetAsync(), ArrivalText.NowLocal()));
             Inbox.Notify();
             await Notifier.ArrivalAsync(week.ShareWeekId, week.Year);
             var key = selectedKey!;

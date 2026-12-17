@@ -45,7 +45,7 @@ public class MarketNotifier(ScopedDbContextFactory factory, SystemSettings setti
             {
                 try
                 {
-                    await mail.SendAsync(to, $"{cfg.ShortName}: köp och byte av andelar",
+                    await mail.SendAsync(to, $"{cfg.AssociationName}: köp och byte av andelar",
                         $"<p>Hej!</p><p>{enc.Encode(text)}</p>{EmailLayout.Button(link, "Öppna Mina affärer")}{EmailLayout.Signature(cfg)}");
                 }
                 catch (Exception ex) { logger.LogWarning(ex, "Could not send marketplace e-mail to {To}", to); }

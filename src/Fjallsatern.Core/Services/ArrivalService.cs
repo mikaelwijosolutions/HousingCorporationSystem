@@ -47,7 +47,8 @@ public sealed record InboxRow(ArrivalNotice Notice, int House, int WeekNumber, s
 
 /// <summary>What the arrival form (Ankomstanmälan) asks for, besides the week.</summary>
 public sealed record ArrivalDetails(string? GuestName, string? ContactEmail, string? ContactPhone, int? Guests,
-                                    string? CarRegistration, bool? Pets, int LinenSets, int FirewoodCartons, string? Message);
+                                    string? CarRegistration, bool? Pets, int LinenSets, int FirewoodCartons, string? Message,
+                                    bool CleaningOrdered = false);
 
 /// <summary>What the check-out form (Utcheckning) asks for, besides the week.</summary>
 public sealed record CheckOutDetails(bool KeyReturned, bool FireplaceCleaned, bool EverythingPaid, bool FinalCleaningDone,
@@ -269,8 +270,10 @@ public class ArrivalService
     /// <summary>
     /// Ankomstanmälan: marks the week as coming and stores the form. Same access rules as <see cref="SetAsync"/>.
     /// </summary>
+    /// <param name="cleaning">The settings and Swedish time now, to stop a member changing the cleaning order after its deadline.</param>
     public async Task RegisterArrivalAsync(AppDbContext db, int shareWeekId, int year, ArrivalDetails d,
-                                           string updatedBy, DateOnly today, CancellationToken ct = default)
+                                           string updatedBy, DateOnly today, CancellationToken ct = default,
+                                           (SettingsValues Settings, DateTime NowLocal)? cleaning = null)
     {
         var (shareWeek, memberId) = await AuthorizeAsync(db, shareWeekId, year, ct);
         if (memberId is not null && DatesOf(year, shareWeek.WeekNumber).End < today)
@@ -291,6 +294,14 @@ public class ArrivalService
         n.Pets = d.Pets;
         n.LinenSets = d.LinenSets;
         n.FirewoodCartons = d.FirewoodCartons;
+        if (n.CleaningOrdered != d.CleaningOrdered)
+        {
+            if (memberId is not null && cleaning is { } c && !CleaningRules.IsOpen(c.Settings, year, shareWeek.WeekNumber, c.NowLocal))
+                throw new InvalidOperationException(
+                    $"Städning kunde beställas eller avbeställas senast {CleaningRules.Format(CleaningRules.Deadline(c.Settings, year, shareWeek.WeekNumber))}. Kontakta receptionen.");
+            n.CleaningOrdered = d.CleaningOrdered;
+            n.CleaningChangedAtUtc = DateTime.UtcNow;
+        }
         Stamp(n, updatedBy, memberId);
         await db.SaveChangesAsync(ct);
     }

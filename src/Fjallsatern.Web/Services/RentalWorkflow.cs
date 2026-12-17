@@ -161,7 +161,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
                 html.Append("<p>Du kan följa ärendet under Mina sidor när du loggar in.</p>" + EmailLayout.Button(baseUri.TrimEnd('/') + "/Account/Login", "Logga in"));
             html.Append("<p>Godkänns uthyrningen hittar du veckan under Mina sidor, där du också gör ankomstanmälan innan du åker upp.</p>");
             html.Append(Signature(s));
-            await mail.SendAsync(r.Email, $"{s.ShortName}: vi har tagit emot din intresseanmälan (ärende {r.Id})", html.ToString());
+            await mail.SendAsync(r.Email, $"{s.AssociationName}: vi har tagit emot din intresseanmälan (ärende {r.Id})", html.ToString());
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not e-mail the receipt for rental request {Request}", requestId); }
     }
@@ -184,7 +184,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
                 """;
             foreach (var to in s.RentalRecipients)
             {
-                try { await mail.SendAsync(to, $"{s.ShortName}: ny intresseanmälan (ärende {r.Id})", html); }
+                try { await mail.SendAsync(to, $"{s.AssociationName}: ny intresseanmälan (ärende {r.Id})", html); }
                 catch (Exception ex) { logger.LogWarning(ex, "Could not send the rental notice to {To}", to); }
             }
         }
@@ -204,7 +204,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
             string subject;
             if (r.Status == RentalRequestStatus.Approved)
             {
-                subject = $"{s.ShortName}: din uthyrning är godkänd (ärende {r.Id})";
+                subject = $"{s.AssociationName}: din uthyrning är godkänd (ärende {r.Id})";
                 html.Append($"<p>Din intresseanmälan, ärende nr {r.Id}, är <b>godkänd</b> för:</p>");
                 html.Append(WeekList(weeks.Where(w => w.Status == RentalWeekStatus.Approved)));
                 if (weeks.Any(w => w.Status == RentalWeekStatus.Declined))
@@ -222,7 +222,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
             }
             else
             {
-                subject = $"{s.ShortName}: besked om din intresseanmälan (ärende {r.Id})";
+                subject = $"{s.AssociationName}: besked om din intresseanmälan (ärende {r.Id})";
                 html.Append($"<p>Tyvärr kan vi inte godkänna din intresseanmälan, ärende nr {r.Id}, för:</p>");
                 html.Append(WeekList(weeks));
                 if (r.DecisionNote is not null) html.Append($"<p>{Lines(r.DecisionNote)}</p>");
@@ -255,7 +255,7 @@ public class RentalWorkflow(IServiceScopeFactory scopes, ScopedDbContextFactory 
                            + "som du lade ut för uthyrning, är nu uthyrd via föreningen.</p>" + Signature(s);
                 foreach (var to in emails)
                 {
-                    try { await mail.SendAsync(to, $"{s.ShortName}: din vecka {w.WeekNumber} är uthyrd", text); }
+                    try { await mail.SendAsync(to, $"{s.AssociationName}: din vecka {w.WeekNumber} är uthyrd", text); }
                     catch (Exception ex) { logger.LogWarning(ex, "Could not tell owner {To} about the rental", to); }
                 }
             }
