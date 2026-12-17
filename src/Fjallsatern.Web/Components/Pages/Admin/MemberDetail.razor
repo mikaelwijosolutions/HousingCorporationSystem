@@ -65,6 +65,10 @@ else
                     </tr>
                 </ExtraRows>
             </MemberDetailsCard>
+            @if (!member.IsTemporary)
+            {
+                <NoticeConsentCard MemberId="member.Id" Email="@member.Email" Since="member.NoticeByEmailSince" CanEdit="canWrite" Staff="true" OnSaved="LoadAsync" />
+            }
 
             @if (canWrite)
             {

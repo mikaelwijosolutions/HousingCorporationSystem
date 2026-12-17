@@ -29,6 +29,8 @@ public enum InterestStatus
     Completed = 4,
     /// <summary>Closed because the listing was withdrawn, sold to someone else or the deal was cancelled.</summary>
     Cancelled = 5,
+    /// <summary>The board did not approve the transfer (stadgar § 27); the listing opened again.</summary>
+    BoardDeclined = 6,
 }
 
 /// <summary>A share that its huvudägare has put up for sale or for swap.</summary>
@@ -76,6 +78,15 @@ public class ShareInterest
     public InterestStatus Status { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? AcceptedAtUtc { get; set; }
+    /// <summary>
+    /// When the board approved the transfer and the buyer as member (stadgar § 5 and § 27). The parties can only
+    /// confirm that the deal is done after this.
+    /// </summary>
+    public DateTime? BoardApprovedAtUtc { get; set; }
+    /// <summary>Who in the board (or which administrator) approved or declined.</summary>
+    public string? BoardDecidedBy { get; set; }
+    /// <summary>Why the board declined, shown to the parties.</summary>
+    public string? BoardDeclineReason { get; set; }
     /// <summary>The interested member (buyer) confirms that they have paid / the deal is done.</summary>
     public DateTime? BuyerConfirmedAtUtc { get; set; }
     /// <summary>The owner (seller) confirms that they have been paid / the deal is done.</summary>

@@ -30,6 +30,11 @@ public class Member
     public string? BankAccountEncrypted { get; set; }
 
     public bool IsBoardMember { get; set; }
+    /// <summary>
+    /// When the member approved e-mail as the way to receive kallelse to föreningsstämma (stadgar § 17: only members who
+    /// actively approved it may be called by e-mail; everyone else gets a letter). Null = by post.
+    /// </summary>
+    public DateTime? NoticeByEmailSince { get; set; }
 
     /// <summary>The customer's unique id (a GUID) in Spiris, once the member is linked to a customer there.</summary>
     public string? SpirisCustomerId { get; set; }

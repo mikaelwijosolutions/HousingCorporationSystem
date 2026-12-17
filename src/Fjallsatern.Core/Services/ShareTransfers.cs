@@ -40,11 +40,22 @@ public sealed class ShareTransferRequest
 
     /// <summary>Mark an owner who has no shares left as Tidigare medlem.</summary>
     public bool MarkFormerWhenNoShares { get; set; } = true;
+
+    /// <summary>When the board approved the transfer and the buyer (stadgar § 5, § 27).</summary>
+    public DateOnly? BoardApprovedOn { get; set; }
+    /// <summary>Who approved: a board member's login, or what the administrator typed.</summary>
+    public string? BoardApprovedBy { get; set; }
 }
 
+/// <summary>An unpaid annual fee on a share, which the buyer becomes jointly liable for (stadgar § 25).</summary>
+public sealed record UnpaidFee(int Year, decimal Amount, DateOnly DueDate, string MemberName);
+
 /// <summary>Result: the buyer's member id, or the reasons (in Swedish) nothing was saved.</summary>
-public sealed record ShareTransferResult(int? BuyerMemberId, IReadOnlyList<string> Errors, IReadOnlyList<string> MarkedFormer)
+public sealed record ShareTransferResult(int? BuyerMemberId, IReadOnlyList<string> Errors, IReadOnlyList<string> MarkedFormer,
+    IReadOnlyList<int>? TransferIds = null)
 {
+    /// <summary>The <see cref="OwnershipTransfer"/> rows written, one per owner who left; confirmations are sent for these.</summary>
+    public IReadOnlyList<int> Transfers => TransferIds ?? [];
     public bool Succeeded => Errors.Count == 0;
     public static ShareTransferResult Fail(params string[] errors) => new(null, errors, []);
 }
@@ -59,6 +70,22 @@ public sealed record ShareTransferResult(int? BuyerMemberId, IReadOnlyList<strin
 public static partial class ShareTransfers
 {
     public static readonly OwnerCategory[] BuyerCategories = [OwnerCategory.Invoiced, OwnerCategory.CoOwner, OwnerCategory.Arrival];
+
+    /// <summary>
+    /// Unpaid annual fees on the share's current owner rows. The buyer becomes jointly liable with the seller for
+    /// them (stadgar § 25), so they are shown before a transfer is approved or carried out.
+    /// </summary>
+    public static async Task<List<UnpaidFee>> UnpaidFeesAsync(AppDbContext db, int shareId, CancellationToken ct = default)
+    {
+        if (!db.Scope.IsStaff) return [];
+        return (await db.Invoices.AsNoTracking()
+                .Where(i => i.PaidOn == null && i.Ownership!.ShareId == shareId)
+                .Select(i => new { i.Year, i.Amount, i.DueDate, i.Member!.FirstName, i.Member.LastName })
+                .ToListAsync(ct))
+            .OrderBy(i => i.Year)
+            .Select(i => new UnpaidFee(i.Year, i.Amount, i.DueDate, $"{i.FirstName} {i.LastName}".Trim()))
+            .ToList();
+    }
 
     public static async Task<ShareTransferResult> TransferAsync(AppDbContext db, IFieldProtector protector,
         ShareTransferRequest req, string? recordedBy, ShareActor? actor = null, CancellationToken ct = default)
@@ -166,6 +193,8 @@ public static partial class ShareTransfers
         var price = ParsePrice(priceText);
         var note = Clean(req.Note);
         var now = DateTime.UtcNow;
+        var boardBy = Clean(req.BoardApprovedBy);
+        var written = new List<OwnershipTransfer>();
         var leavers = leavingRows
             .GroupBy(o => o.MemberId)
             .Select(g => g.OrderBy(o => o.Category == OwnerCategory.Invoiced ? 0 : 1).First())
@@ -174,7 +203,7 @@ public static partial class ShareTransfers
             .ToList();
         foreach (var row in leavers)
         {
-            db.OwnershipTransfers.Add(new OwnershipTransfer
+            var t = new OwnershipTransfer
             {
                 ShareId = share.Id,
                 SearchCode = share.SearchCode,
@@ -190,7 +219,12 @@ public static partial class ShareTransfers
                 Note = note,
                 RecordedAtUtc = now,
                 RecordedBy = recordedBy is null ? null : Truncate(recordedBy, 256),
-            });
+                BoardApprovedOn = req.BoardApprovedOn,
+                BoardApprovedBy = boardBy is null ? null : Truncate(boardBy, 256),
+                ConfirmationRequired = true,
+            };
+            db.OwnershipTransfers.Add(t);
+            written.Add(t);
         }
 
         var sellerCodes = string.Join(", ", leavers.Select(o => o.Member?.MemberCode).Where(c => !string.IsNullOrEmpty(c)));
@@ -237,7 +271,7 @@ public static partial class ShareTransfers
             + $" ({(int)req.BuyerCategory}), tillträde {date:yyyy-MM-dd}, pris: {priceText ?? "ej angivet"}", buyer.Id, ct: ct);
         await db.SaveChangesAsync(ct);
         if (tx is not null) await tx.CommitAsync(ct);
-        return new(buyer.Id, [], markedFormer);
+        return new(buyer.Id, [], markedFormer, written.Select(t => t.Id).ToList());
     }
 
     /// <summary>

@@ -25,6 +25,7 @@ internal sealed class MemberAudit
         [nameof(Member.PersonalNumberEncrypted)] = "Personnummer",
         [nameof(Member.BankAccountEncrypted)] = "Konto",
         [nameof(Member.IsBoardMember)] = "Sitter i styrelsen",
+        [nameof(Member.NoticeByEmailSince)] = "Kallelse via e-post godkänd",
         [nameof(Member.Status)] = "Status",
         [nameof(Member.IsTemporary)] = "Tillfällig medlem",
         [nameof(Member.SpirisCustomerId)] = "Kund-ID i Spiris",
@@ -103,6 +104,7 @@ internal sealed class MemberAudit
     {
         null => null,
         bool b => b ? "Ja" : "Nej",
+        DateTime d => "Ja, från " + d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
         MemberStatus s => s == MemberStatus.Former ? "Tidigare medlem" : "Aktiv",
         string { Length: 0 } => null,
         _ => value.ToString(),

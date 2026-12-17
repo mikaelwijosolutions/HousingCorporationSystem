@@ -1,0 +1,59 @@
+@page "/styrelsen/bekraftelse/{TransferId:int}/{Party}"
+@layout Fjallsatern.Web.Components.Layout.PrintLayout
+@attribute [Authorize(Policy = Policies.Board)]
+@inject ScopedDbContextFactory Factory
+@inject SystemSettings Settings
+
+<PageTitle>Bekräftelse av överlåtelse</PageTitle>
+
+@if (letter is null)
+{
+    <p>@(loaded ? "Överlåtelsen finns inte." : "Laddar…")</p>
+}
+else
+{
+    <div class="fs-noprint">
+        <button onclick="window.print()">Skriv ut</button>
+        När brevet är skickat: markera det som "Skickat med post" på sidan Styrelsen.
+    </div>
+    <p>
+        <b>@cfg.AssociationName</b>@(cfg.OrganisationNumber is null ? "" : $", org.nr {cfg.OrganisationNumber}")<br />
+        @if (!string.IsNullOrWhiteSpace(cfg.StreetAddress)) { @cfg.StreetAddress<br /> }
+        @if (!string.IsNullOrWhiteSpace(cfg.PostalAddress)) { @cfg.PostalAddress<br /> }
+    </p>
+    <p style="margin:48px 0 48px 50%">
+        @letter.Name<br />
+        @if (!string.IsNullOrWhiteSpace(letter.CareOf)) { <text>c/o @letter.CareOf<br /></text> }
+        @letter.StreetAddress<br />
+        @letter.PostalAddress
+    </p>
+    <p>@DateTime.Today.ToString("yyyy-MM-dd")</p>
+    <h3>@letter.Subject</h3>
+    <p>Hej @letter.Name!</p>
+    @foreach (var p in letter.Paragraphs)
+    {
+        <p>@p</p>
+    }
+    <p style="margin-top:32px">Med vänliga hälsningar<br />Styrelsen, @cfg.AssociationName</p>
+    <p style="font-size:10pt; margin-top:48px">
+        @string.Join(" · ", new[] { cfg.ContactEmail, cfg.Phone, cfg.Website }.Where(x => !string.IsNullOrWhiteSpace(x)))
+    </p>
+}
+
+@code {
+    [Parameter] public int TransferId { get; set; }
+    /// <summary>"saljare" or "kopare".</summary>
+    [Parameter] public string Party { get; set; } = "";
+
+    private ConfirmationLetter? letter;
+    private SettingsValues cfg = new();
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        cfg = await Settings.GetAsync();
+        await using var db = await Factory.CreateAsync(DataScope.Staff);
+        letter = Party is "saljare" or "kopare" ? await TransferConfirmations.LetterAsync(db, TransferId, Party == "saljare") : null;
+        loaded = true;
+    }
+}
