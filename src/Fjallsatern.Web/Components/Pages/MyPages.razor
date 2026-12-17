@@ -23,6 +23,10 @@ else
     <MudGrid>
         <MudItem xs="12" md="6">
             <MemberDetailsCard Member="member" OnSaved="ReloadMemberAsync" />
+            @if (!member.IsTemporary)
+            {
+                <NoticeConsentCard MemberId="member.Id" Email="@member.Email" Since="member.NoticeByEmailSince" CanEdit="canEdit" OnSaved="ReloadMemberAsync" />
+            }
         </MudItem>
 
         <MudItem xs="12" md="6">

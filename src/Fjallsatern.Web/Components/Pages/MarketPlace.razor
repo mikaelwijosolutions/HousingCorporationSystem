@@ -236,6 +236,13 @@ else
                     {
                         <MudText Typo="Typo.body2">Pris: @(l.PriceText ?? "inte angivet")</MudText>
                     }
+                    @if (l.Status == ListingStatus.Reserved && l.HasUnpaidFees)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                            Det finns obetalda årsavgifter på andelen. Köparen blir ansvarig för dem tillsammans med dig (stadgarna § 25),
+                            så betala dem innan överlåtelsen.
+                        </MudAlert>
+                    }
                     @if (l.Interests.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2">@(l.Status == ListingStatus.Open ? "Ingen har anmält intresse än." : "")</MudText>
@@ -272,7 +279,7 @@ else
                                             }
                                             @if (CanAct && i.Status == InterestStatus.Accepted)
                                             {
-                                                @if (!i.SellerConfirmed)
+                                                @if (!i.SellerConfirmed && i.BoardApproved)
                                                 {
                                                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
                                                                OnClick="() => Confirm(l, i, seller: true)">Jag har fått betalt</MudButton>
@@ -302,7 +309,7 @@ else
                         <MudText Typo="Typo.subtitle1"><b>@(l.Kind == ListingKind.Sale ? "Köp" : "Byte"):</b> @l.Share.Label</MudText>
                         <MudChip T="string" Size="Size.Small">@InterestText(i, seller: false)</MudChip>
                         <MudSpacer />
-                        @if (CanAct && i.Status == InterestStatus.Accepted && !i.BuyerConfirmed)
+                        @if (CanAct && i.Status == InterestStatus.Accepted && i.BoardApproved && !i.BuyerConfirmed)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" Disabled="busy"
                                        OnClick="() => Confirm(l, i, seller: false)">@(l.Kind == ListingKind.Sale ? "Jag har betalat" : "Affären är klar")</MudButton>
@@ -319,9 +326,32 @@ else
                     </MudText>
                     @if (l.SellerContact is { } sc && i.Status == InterestStatus.Accepted)
                     {
-                        <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2">
-                            Ägaren har accepterat. Kontakta @ContactText(sc),
-                            och bekräfta här när affären är klar. Andelen överlåts när ni båda har bekräftat.
+                        @if (i.BoardApproved)
+                        {
+                            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2">
+                                Styrelsen har godkänt överlåtelsen. Kontakta @ContactText(sc),
+                                och bekräfta här när affären är klar. Andelen överlåts när ni båda har bekräftat.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">
+                                Ägaren har accepterat (@ContactText(sc)). Enligt stadgarna ska styrelsen godkänna överlåtelsen först.
+                                Vänta med betalningen tills styrelsen har godkänt; du får besked.
+                            </MudAlert>
+                        }
+                    }
+                    @if (i.Status == InterestStatus.Accepted && l.HasUnpaidFees)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                            Det finns obetalda årsavgifter på andelen. Enligt stadgarna (§ 25) blir du ansvarig för dem tillsammans med
+                            säljaren. Kom överens med säljaren om att de betalas innan ni bekräftar affären.
+                        </MudAlert>
+                    }
+                    @if (i.Status == InterestStatus.BoardDeclined)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">
+                            Styrelsen godkände inte överlåtelsen.@(i.BoardDeclineReason is null ? "" : $" Motivering: {i.BoardDeclineReason}")
                         </MudAlert>
                     }
                 </MudPaper>
@@ -437,8 +467,8 @@ else
         (mine, interested) = await Market.MineAsync(id);
         // Keep finished deals visible for a while, but show what is live first.
         interested = interested.OrderBy(l => l.MyInterest?.Status is InterestStatus.Pending or InterestStatus.Accepted ? 0 : 1).ToList();
-        pendingForMe = mine.Sum(l => l.Interests.Count(i => i.Status == InterestStatus.Pending || (i.Status == InterestStatus.Accepted && !i.SellerConfirmed)))
-                       + interested.Count(l => l.MyInterest is { Status: InterestStatus.Accepted, BuyerConfirmed: false });
+        pendingForMe = mine.Sum(l => l.Interests.Count(i => i.Status == InterestStatus.Pending || (i.Status == InterestStatus.Accepted && i.BoardApproved && !i.SellerConfirmed)))
+                       + interested.Count(l => l.MyInterest is { Status: InterestStatus.Accepted, BoardApproved: true, BuyerConfirmed: false });
     }
 
     private void StartListing(ListingKind kind, int? shareId = null)
@@ -542,9 +572,10 @@ else
                 + $" till priset {i.PriceText ?? l.PriceText ?? "enligt överenskommelse"}. Ni får varandras kontaktuppgifter och annonsen "
                 + "reserveras, så ingen annan kan accepteras medan affären pågår."
                 + (others > 0 ? $" {(others == 1 ? "Den andra intresseanmälan" : $"De {others} andra intresseanmälningarna")} ligger kvar om affären avbryts." : "")
-                + " Andelen överlåts först när ni båda har bekräftat att affären är klar.",
+                + " Enligt stadgarna ska styrelsen sedan godkänna överlåtelsen och köparen. Först därefter betalar köparen, "
+                + "och andelen överlåts när ni båda har bekräftat att affären är klar.",
                 "Acceptera")) return;
-        await Run(() => Market.AcceptInterestAsync(ActingId, i.Id, Actor), "Du har accepterat intresset. Kontakta köparen och bekräfta när affären är klar.");
+        await Run(() => Market.AcceptInterestAsync(ActingId, i.Id, Actor), "Du har accepterat intresset. Nu ska styrelsen godkänna överlåtelsen; ni får besked.");
     }
 
     private async Task DeclineInterest(MarketListingView l, MarketInterestView i)
@@ -650,17 +681,19 @@ else
     private static string InterestText(MarketInterestView i, bool seller) => i.Status switch
     {
         InterestStatus.Pending => seller ? "Ny" : "Väntar på ägaren",
+        InterestStatus.Accepted when !i.BoardApproved => "Väntar på styrelsens godkännande",
         InterestStatus.Accepted => (i.BuyerConfirmed, i.SellerConfirmed) switch
         {
             (true, true) => "Klar",
             (true, false) => seller ? "Köparen har bekräftat, väntar på dig" : "Du har bekräftat, väntar på ägaren",
             (false, true) => seller ? "Du har bekräftat, väntar på köparen" : "Ägaren har bekräftat, väntar på dig",
-            _ => "Accepterad, väntar på betalning",
+            _ => "Godkänd av styrelsen, väntar på betalning",
         },
         InterestStatus.Declined => "Avböjd",
         InterestStatus.Withdrawn => "Tillbakadragen",
         InterestStatus.Completed => "Genomförd",
         InterestStatus.Cancelled => "Avbruten",
+        InterestStatus.BoardDeclined => "Ej godkänd av styrelsen",
         _ => i.Status.ToString(),
     };
 }

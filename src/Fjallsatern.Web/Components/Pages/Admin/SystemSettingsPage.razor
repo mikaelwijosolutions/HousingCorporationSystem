@@ -7,6 +7,7 @@
 @inject IDialogService Dialogs
 @inject ILogger<SystemSettingsPage> Logger
 @inject NavigationManager Nav
+@inject IConfiguration Config
 
 <PageTitle>Systeminställningar</PageTitle>
 
@@ -87,6 +88,34 @@ else
         </MudItem>
         <MudItem xs="12" md="6">
             <MudPaper Class="pa-5">
+                <MudText Typo="Typo.h6" GutterBottom="true">Städning vid utcheckning</MudText>
+                <MudNumericField @bind-Value="model.CleaningPrice" Label="Pris för städning (kr)" Min="0" Max="100000" Class="mb-3"
+                                 HelperText="Visas på ankomstanmälan. 0 = inget pris visas." />
+                <MudGrid Spacing="2">
+                    <MudItem xs="6">
+                        <MudNumericField @bind-Value="model.CleaningDeadlineDaysBefore" Label="Sista dag: hela dagar före avresa" Min="0" Max="5"
+                                         HelperText="2 = onsdag vid avresa lördag" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTimePicker @bind-Time="model.CleaningDeadlineTime" Label="Klockan" AmPm="false" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="model.CleaningReminderEnabled" Color="Color.Primary"
+                                   Label="Påminn gäster som anmält ankomst men inte beställt städning (e-post)" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudNumericField @bind-Value="model.CleaningReminderDaysBefore" Label="Påminnelse, dagar före sista dag" Min="0" Max="6"
+                                         Disabled="!model.CleaningReminderEnabled" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTimePicker @bind-Time="model.CleaningReminderTime" Label="Klockan" AmPm="false" Disabled="!model.CleaningReminderEnabled" />
+                    </MudItem>
+                </MudGrid>
+                <MudText Typo="Typo.body2" Class="mt-3 mud-text-secondary">@CleaningExample</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-5">
                 <MudText Typo="Typo.h6" GutterBottom="true">Uthyrning</MudText>
                 <MudNumericField @bind-Value="model.RentalWeekPrice" Label="Hyra per vecka (kr)" Min="0" Max="1000000" Class="mb-3"
                                  HelperText="Föreslås när en uthyrning godkänns; kan ändras i varje ärende" />
@@ -103,6 +132,9 @@ else
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post." />
                 <MudTextField @bind-Value="model.RentalEmail" Label="Intresseanmälningar (uthyrning) skickas till" Class="mb-3"
                               HelperText="En eller flera adresser, separerade med komma. Tomt = ingen e-post, de syns ändå under Uthyrning." />
+                <MudTextField @bind-Value="model.LinkHost" Label="Adress i länkar i e-post" Class="mb-3" MaxLength="200"
+                              Placeholder="@(Config["App:PublicHost"] ?? "app.fjallsatern.se")"
+                              HelperText="@($"Värdnamnet som länkarna i mejlen går till, t.ex. app.fjallsatern.se, även om appen ligger på en annan adress. Tomt = serverns inställning ({(string.IsNullOrWhiteSpace(Config["App:PublicHost"]) ? "adressen som användes" : Config["App:PublicHost"])}).")" />
                 @if (!Mail.IsConfigured)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true">E-post är inte inställd på servern än, så inget skickas förrän den är det.</MudAlert>
@@ -147,6 +179,37 @@ else
         public string? Phone { get; set; }
         public string? OrganisationNumber { get; set; }
         public string? Website { get; set; }
+        public int CleaningPrice { get; set; }
+        public int CleaningDeadlineDaysBefore { get; set; }
+        public TimeSpan? CleaningDeadlineTime { get; set; }
+        public bool CleaningReminderEnabled { get; set; }
+        public int CleaningReminderDaysBefore { get; set; }
+        public TimeSpan? CleaningReminderTime { get; set; }
+        public string? LinkHost { get; set; }
+
+        public SettingsValues CleaningValues() => new()
+        {
+            CleaningDeadlineDaysBefore = Math.Clamp(CleaningDeadlineDaysBefore, 0, 5),
+            CleaningDeadlineTime = TimeOnly.FromTimeSpan(CleaningDeadlineTime ?? new TimeSpan(23, 59, 0)),
+            CleaningReminderEnabled = CleaningReminderEnabled,
+            CleaningReminderDaysBefore = Math.Clamp(CleaningReminderDaysBefore, 0, 6),
+            CleaningReminderTime = TimeOnly.FromTimeSpan(CleaningReminderTime ?? new TimeSpan(10, 0, 0)),
+        };
+    }
+
+    /// <summary>The rules applied to the coming week, so the numbers are easy to check.</summary>
+    private string CleaningExample
+    {
+        get
+        {
+            if (model is null) return "";
+            var v = model.CleaningValues();
+            var (y, w) = ArrivalService.WeekOf(ArrivalText.Today().AddDays(7));
+            var end = ArrivalService.DatesOf(y, w).End;
+            var text = $"Exempel vecka {w}: avresa {CleaningRules.Format(end.ToDateTime(TimeOnly.MinValue)).Split(" kl.")[0]}, "
+                       + $"sista dag att beställa {CleaningRules.Format(CleaningRules.Deadline(v, y, w))}";
+            return text + (v.CleaningReminderEnabled ? $", påminnelse {CleaningRules.Format(CleaningRules.ReminderAt(v, y, w))}." : ".");
+        }
     }
 
     private sealed record BrandImage(string Key, string Title, string Help, string Url, bool Custom);
@@ -177,6 +240,10 @@ else
             AssociationName = s.AssociationName, ShortName = s.ShortName, Place = s.Place,
             StreetAddress = s.StreetAddress, PostalAddress = s.PostalAddress, Phone = s.Phone,
             OrganisationNumber = s.OrganisationNumber, Website = s.Website,
+            CleaningPrice = s.CleaningPrice, CleaningDeadlineDaysBefore = s.CleaningDeadlineDaysBefore,
+            CleaningDeadlineTime = s.CleaningDeadlineTime.ToTimeSpan(), CleaningReminderEnabled = s.CleaningReminderEnabled,
+            CleaningReminderDaysBefore = s.CleaningReminderDaysBefore, CleaningReminderTime = s.CleaningReminderTime.ToTimeSpan(),
+            LinkHost = s.LinkHost,
         };
         lastChange = await Settings.LastChangeAsync();
     }
@@ -245,7 +312,7 @@ else
         {
             var s = await Settings.GetAsync();
             var today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            await Mail.SendAsync(to, $"{s.ShortName}: testmejl",
+            await Mail.SendAsync(to, $"{s.AssociationName}: testmejl",
                 $"<p>Hej!</p><p>Det här är ett testmejl från {System.Text.Encodings.Web.HtmlEncoder.Default.Encode(s.AssociationName)}s medlemssystem, skickat {today}. "
                 + "Så här ser alla mejl från appen ut: inbjudningar, ankomstanmälningar, besked om uthyrning och köp och byte av andelar.</p>"
                 + EmailLayout.Button(Nav.ToAbsoluteUri("admin/installningar").ToString(), "Öppna Systeminställningar")
@@ -269,8 +336,11 @@ else
         saving = true;
         try
         {
-            var errors = await Settings.SaveAsync(new SettingsValues
+            var cleaning = model.CleaningValues();
+            var errors = await Settings.SaveAsync(cleaning with
             {
+                CleaningPrice = model.CleaningPrice, LinkHost = model.LinkHost,
+                CleaningDeadlineDaysBefore = model.CleaningDeadlineDaysBefore, CleaningReminderDaysBefore = model.CleaningReminderDaysBefore,
                 LinenSetPrice = model.LinenSetPrice, FirewoodCartonPrice = model.FirewoodCartonPrice,
                 ArrivalEmail = model.ArrivalEmail, CheckOutEmail = model.CheckOutEmail, ContactEmail = model.ContactEmail,
                 RentalEmail = model.RentalEmail, RentalWeekPrice = model.RentalWeekPrice, RentalPaymentInfo = model.RentalPaymentInfo,

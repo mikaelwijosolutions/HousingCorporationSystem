@@ -15,6 +15,18 @@
         <MudNavLink Href="byt-andel" Icon="@Icons.Material.Outlined.SwapHoriz">Byta andel</MudNavLink>
         <MudNavLink Href="mina-affarer" Icon="@Icons.Material.Outlined.Handshake">Mina affärer</MudNavLink>
     </AuthorizeView>
+    @if (isBoard)
+    {
+        <MudNavLink Href="styrelsen" Icon="@Icons.Material.Outlined.Groups">
+            <span style="display:flex; align-items:center; width:100%">
+                Styrelsen
+                @if (boardTodo > 0)
+                {
+                    <span class="fs-nav-count" title="@($"{boardTodo} överlåtelser att godkänna eller bekräftelser att skicka")">@boardTodo</span>
+                }
+            </span>
+        </MudNavLink>
+    }
     <AuthorizeView Policy="@Policies.Staff">
         <div class="fs-nav-heading">Administration</div>
         <AuthorizeView Policy="@Policies.Admin" Context="admin">
@@ -46,6 +58,7 @@
                 </span>
             </MudNavLink>
             <MudNavLink Href="admin/veckans-gaster" Icon="@Icons.Material.Outlined.EventAvailable">Veckans gäster</MudNavLink>
+            <MudNavLink Href="admin/stadning" Icon="@Icons.Material.Outlined.CleaningServices">Städning</MudNavLink>
             <MudNavLink Href="admin/stugor" Icon="@Icons.Material.Outlined.Cabin">Stugor och veckor</MudNavLink>
             <MudNavLink Href="admin/medlemmar" Icon="@Icons.Material.Outlined.People">Medlemmar</MudNavLink>
             <MudNavLink Href="admin/andelar" Icon="@Icons.Material.Outlined.ViewList">Andelar</MudNavLink>
@@ -77,6 +90,8 @@
 
 @code {
     private bool isAdmin;
+    private bool isBoard;
+    private int boardTodo;
     private int unseen;
     private int pendingChanges;
     private int pendingRentals;
@@ -85,7 +100,8 @@
     {
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         isAdmin = Roles.IsAdministrator(user.IsInRole);
-        if (!isAdmin) return;
+        isBoard = await BoardAccess.IsBoardOrAdminAsync(user, Factory);
+        if (!isAdmin && !isBoard) return;
         Inbox.Changed += OnInboxChanged;
         await CountAsync();
     }
@@ -95,6 +111,8 @@
         try
         {
             await using var db = await Factory.CreateAsync(DataScope.Staff);
+            if (isBoard) boardTodo = await ShareMarket.CountBoardPendingAsync(db) + await TransferConfirmations.CountPendingAsync(db);
+            if (!isAdmin) return;
             unseen = await Arrivals.CountUnseenAsync(db);
             pendingChanges = await MemberChangeRequests.CountPendingAsync(db) + await CoOwnerChangeRequests.CountPendingAsync(db);
             pendingRentals = await RentalService.CountPendingAsync(db);

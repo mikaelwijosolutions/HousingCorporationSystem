@@ -1,0 +1,59 @@
+@inject MemberData Data
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@* Kallelse till föreningsstämma: by letter, or by e-mail if the member actively approves it (stadgar § 17). *@
+<MudPaper Class="pa-4 mt-4">
+    <MudText Typo="Typo.h6">Kallelse till föreningsstämma</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        @if (Staff)
+        {
+            <span>Enligt stadgarna (§ 17) får kallelsen bara skickas med e-post till medlemmar som aktivt har godkänt det. Annars skickas den med brev.
+                Bocka bara i här om medlemmen har godkänt det, t.ex. skriftligt.</span>
+        }
+        else
+        {
+            <span>Kallelsen till stämman skickas med brev, om du inte väljer att få den med e-post. Du ansvarar själv för att
+                föreningen har rätt adress (stadgarna § 17).</span>
+        }
+    </MudText>
+    <MudCheckBox T="bool" Value="Since is not null" ValueChanged="Toggle" Disabled="@(busy || !CanEdit || (Since is null && string.IsNullOrWhiteSpace(Email)))"
+                 Label="@(Staff ? "Medlemmen har godkänt kallelse via e-post" : "Jag vill få kallelsen via e-post")" />
+    @if (Since is DateTime d)
+    {
+        <MudText Typo="Typo.caption">Godkänt @d.ToLocalTime().ToString("yyyy-MM-dd"), skickas till @Email</MudText>
+    }
+    else if (string.IsNullOrWhiteSpace(Email))
+    {
+        <MudText Typo="Typo.caption">@(Staff ? "Medlemmen har ingen e-postadress." : "Lägg till din e-postadress ovan för att kunna välja e-post.")</MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public int MemberId { get; set; }
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public DateTime? Since { get; set; }
+    [Parameter] public bool CanEdit { get; set; } = true;
+    /// <summary>True on the admin member page; false on Mina sidor (the member's own choice).</summary>
+    [Parameter] public bool Staff { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private bool busy;
+
+    private async Task Toggle(bool on)
+    {
+        if (!on && !await Dialogs.ConfirmAsync("Kallelse med brev",
+                Staff ? "Medlemmen får kallelsen till stämman med brev i stället för e-post." : "Du får kallelsen till stämman med brev i stället för e-post.",
+                "Ändra")) return;
+        busy = true;
+        try
+        {
+            await using var db = Staff ? await Data.OpenAsync() : await Data.OpenOwnAsync();
+            var error = await MeetingNotice.SetEmailConsentAsync(db, MemberId, on);
+            if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+            Snackbar.Add(on ? "Kallelsen skickas med e-post." : "Kallelsen skickas med brev.", Severity.Success);
+            await OnSaved.InvokeAsync();
+        }
+        finally { busy = false; }
+    }
+}

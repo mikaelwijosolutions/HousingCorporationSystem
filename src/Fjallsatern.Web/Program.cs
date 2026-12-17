@@ -44,6 +44,8 @@ builder.Services.AddSingleton(sp => new SystemSettings(sp.GetRequiredService<IDb
     config.GetSection("Stay").Get<SettingsValues>() ?? new SettingsValues()));
 builder.Services.AddSingleton<AdminInboxSignal>();
 builder.Services.AddScoped<ArrivalNotifier>();
+builder.Services.AddSingleton<CleaningReminderService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CleaningReminderService>());
 builder.Services.AddScoped<StaffUsers>();
 builder.Services.AddScoped<RentalWorkflow>();
 builder.Services.AddScoped<SpirisMembers>();
@@ -128,6 +130,8 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddDefaultTokenProviders();
 
 builder.Services.AddAuthorizationBuilder().AddAppPolicies();
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, BoardAuthorizationHandler>();
+builder.Services.AddScoped<TransferConfirmationSender>();
 
 // ---- E-mail (invitations, password resets): Microsoft 365 via Graph ("GraphMail") or SMTP ("Smtp") ----
 builder.Services.AddSingleton(config.GetSection("Smtp").Get<SmtpOptions>() ?? new());

@@ -1,0 +1,36 @@
+@page "/styrelsen/kallelse-adresser"
+@layout Fjallsatern.Web.Components.Layout.PrintLayout
+@attribute [Authorize(Policy = Policies.Board)]
+@inject ScopedDbContextFactory Factory
+
+<PageTitle>Kallelse med brev: adresser</PageTitle>
+
+<div class="fs-noprint">
+    <button onclick="window.print()">Skriv ut</button>
+    Medlemmar som ska få kallelsen till föreningsstämman med brev (de har inte godkänt e-post, stadgarna § 17).
+</div>
+<h3>Kallelse med brev (@letters.Count)</h3>
+<table style="width:100%; border-collapse:collapse">
+    @foreach (var r in letters)
+    {
+        <tr style="border-bottom:1px solid #ccc; page-break-inside:avoid">
+            <td style="padding:6px 0">
+                @r.Name<br />
+                @if (!string.IsNullOrWhiteSpace(r.CareOf)) { <text>c/o @r.CareOf<br /></text> }
+                @r.StreetAddress<br />
+                @r.PostalAddress
+            </td>
+            <td style="vertical-align:top; padding:6px 0; text-align:right">@r.MemberCode</td>
+        </tr>
+    }
+</table>
+
+@code {
+    private List<NoticeRecipient> letters = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await Factory.CreateAsync(DataScope.Staff);
+        letters = (await MeetingNotice.RecipientsAsync(db)).Where(r => !r.ByEmail).ToList();
+    }
+}

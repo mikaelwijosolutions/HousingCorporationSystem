@@ -47,7 +47,8 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
                 Row("Husdjur", n.Pets switch { true => "Ja", false => "Nej", _ => null });
                 if (n.LinenSets > 0) Row("Linneset", $"{n.LinenSets} st à {s.LinenSetPrice} kr");
                 if (n.FirewoodCartons > 0) Row("Ved", $"{n.FirewoodCartons} kartong(er) à {s.FirewoodCartonPrice} kr");
-                var cost = n.LinenSets * s.LinenSetPrice + n.FirewoodCartons * s.FirewoodCartonPrice;
+                Row("Städning vid utcheckning", n.CleaningOrdered ? (s.CleaningPrice > 0 ? $"Ja, {s.CleaningPrice} kr" : "Ja") : "Nej");
+                var cost = n.LinenSets * s.LinenSetPrice + n.FirewoodCartons * s.FirewoodCartonPrice + (n.CleaningOrdered ? s.CleaningPrice : 0);
                 if (cost > 0) Row("Att betala", $"{cost:N0} kr");
             }
             Row("Meddelande", n.Note);
@@ -58,7 +59,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
             var subject = n.Status == ArrivalStatus.Coming
                 ? $"Ankomstanmälan stuga {w.House}, vecka {w.WeekNumber}"
                 : $"{status}: stuga {w.House}, vecka {w.WeekNumber}";
-            await SendAllAsync(s.ArrivalRecipients, $"{s.ShortName}: {subject}", html.ToString());
+            await SendAllAsync(s.ArrivalRecipients, $"{s.AssociationName}: {subject}", html.ToString());
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not e-mail the arrival notice for share-week {ShareWeek} {Year}", shareWeekId, year); }
     }
@@ -89,7 +90,7 @@ public class ArrivalNotifier(ScopedDbContextFactory factory, SystemSettings sett
                 <tr><td>Meddelande</td><td>{enc.Encode(c.Message ?? "")}</td></tr>
                 </table>
                 """;
-            await SendAllAsync(s.CheckOutRecipients, $"{s.ShortName}: Utcheckning stuga {w.House}, vecka {w.WeekNumber}", html);
+            await SendAllAsync(s.CheckOutRecipients, $"{s.AssociationName}: Utcheckning stuga {w.House}, vecka {w.WeekNumber}", html);
         }
         catch (Exception ex) { logger.LogWarning(ex, "Could not e-mail the check-out for share-week {ShareWeek} {Year}", shareWeekId, year); }
     }

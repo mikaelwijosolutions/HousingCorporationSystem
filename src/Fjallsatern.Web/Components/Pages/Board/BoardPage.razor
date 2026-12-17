@@ -1,0 +1,301 @@
+@page "/styrelsen"
+@attribute [Authorize(Policy = Policies.Board)]
+@inject ScopedDbContextFactory Factory
+@inject ShareMarket Market
+@inject MarketNotifier Notifier
+@inject TransferConfirmationSender Confirmations
+@inject SmtpEmailSender Mail
+@inject AuthenticationStateProvider Auth
+@inject AdminInboxSignal Signal
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<BoardPage> Logger
+@implements IDisposable
+
+<PageTitle>Styrelsen</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Styrelsen</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    Det här är styrelsens uppgifter enligt föreningens stadgar (2019) som går att sköta i appen. Sidan syns för medlemmar
+    som är markerade med "Sitter i styrelsen" och för administratörer.
+</MudText>
+
+<MudTabs Elevation="0" Outlined="true" Rounded="true" PanelClass="pa-4" @bind-ActivePanelIndex="tab">
+    <MudTabPanel Text="@($"Överlåtelser att godkänna ({approvals.Count})")">
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+            En andel får inte överlåtas utan styrelsens tillstånd, och det är styrelsen som antar nya medlemmar (§ 5 och § 27).
+            Köparen får inte nekas om föreningen skäligen kan godta hen, och make/maka, sambo, föräldrar, barn och syskon
+            till säljaren får aldrig nekas (§ 24). Köparen betalar först när styrelsen har godkänt.
+        </MudAlert>
+        @if (approvals.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Inga överlåtelser väntar på styrelsen.</MudText>
+        }
+        @foreach (var a in approvals)
+        {
+            <MudPaper Outlined="true" Class="pa-4 mb-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.subtitle1"><b>@(a.Kind == ListingKind.Sale ? "Försäljning" : "Byte"):</b> @a.Share.Label (andel @a.Share.SearchCode)</MudText>
+                    <MudSpacer />
+                    <MudText Typo="Typo.caption">Accepterad av säljaren @a.AcceptedAtUtc.ToLocalTime().ToString("yyyy-MM-dd")</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body2">Säljare: @a.SellerName (@a.SellerCode)</MudText>
+                <MudText Typo="Typo.body2">
+                    Köpare: @a.BuyerName (@a.BuyerCode)
+                    @if (!a.BuyerOwnsShares) { <MudChip T="string" Size="Size.Small" Color="Color.Warning">Blir ny medlem</MudChip> }
+                    else { <MudChip T="string" Size="Size.Small">Redan medlem</MudChip> }
+                    @if (a.BuyerIsFormer) { <MudChip T="string" Size="Size.Small">Tidigare medlem</MudChip> }
+                    @if (a.BuyerIsTemporary) { <MudChip T="string" Size="Size.Small">Har hyrt vecka</MudChip> }
+                </MudText>
+                @if (a.OfferedShare is { } os)
+                {
+                    <MudText Typo="Typo.body2">I byte får säljaren: @os.Label (andel @os.SearchCode)</MudText>
+                }
+                <MudText Typo="Typo.body2">Pris: @(a.Price ?? "inte angivet")</MudText>
+                @if (a.UnpaidFees.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                        Obetalda årsavgifter på andelen: @string.Join("; ", a.UnpaidFees.Select(f => $"{f.Year} {f.Amount:N0} kr ({f.MemberName})")).
+                        Köparen blir ansvarig för dem tillsammans med säljaren (§ 25).
+                    </MudAlert>
+                }
+                <MudStack Row="true" AlignItems="AlignItems.Start" Wrap="Wrap.Wrap" Class="mt-3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="busy" OnClick="() => Approve(a)"
+                               StartIcon="@Icons.Material.Filled.Check">Godkänn</MudButton>
+                    <MudTextField T="string" Value="@reasons.GetValueOrDefault(a.InterestId)" ValueChanged="v => reasons[a.InterestId] = v"
+                                  Label="Motivering om styrelsen inte godkänner" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Style="min-width:280px" Immediate="true" />
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(busy || string.IsNullOrWhiteSpace(reasons.GetValueOrDefault(a.InterestId)))"
+                               OnClick="() => Decline(a)">Godkänn inte</MudButton>
+                </MudStack>
+            </MudPaper>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="@($"Bekräftelser att skicka ({confirmations.Count})")">
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+            Efter en överlåtelse ska föreningen bekräfta för säljaren och köparen att säljaren har avförts och köparen förts in
+            i medlems- och lägenhetsförteckningen (§ 26). Appen skickar bekräftelsen med e-post när den kan. De som står här
+            har ingen e-postadress, eller så gick e-posten inte iväg: skriv ut brevet och skicka det med posten.
+        </MudAlert>
+        @if (confirmations.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Alla bekräftelser är skickade.</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true">
+                <thead><tr><th>Andel</th><th>Tillträde</th><th>Till</th><th>Roll</th><th>Adress</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var c in confirmations)
+                    {
+                        <tr>
+                            <td>@c.SearchCode</td>
+                            <td>@c.TransferredOn.ToString("yyyy-MM-dd")</td>
+                            <td>@c.Name (@c.MemberCode)<div style="font-size:0.85em">@c.Email</div></td>
+                            <td>@(c.ToSeller ? "Säljare" : "Köpare")</td>
+                            <td>@string.Join(", ", new[] { c.CareOf is null ? null : "c/o " + c.CareOf, c.StreetAddress, c.PostalAddress }.Where(x => !string.IsNullOrWhiteSpace(x)))</td>
+                            <td style="white-space:nowrap">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Href="@($"styrelsen/bekraftelse/{c.TransferId}/{(c.ToSeller ? "saljare" : "kopare")}")"
+                                           Target="_blank" StartIcon="@Icons.Material.Filled.Print">Brev</MudButton>
+                                @if (!string.IsNullOrWhiteSpace(c.Email) && Mail.IsConfigured)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="busy" OnClick="() => SendEmail(c)"
+                                               StartIcon="@Icons.Material.Filled.Email">Skicka e-post</MudButton>
+                                }
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="busy" OnClick="() => MarkLetter(c)">Skickat med post</MudButton>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="Kallelse till stämma">
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+            Kallelsen skickas tidigast sex och senast tre veckor före stämman, som en personlig kallelse till alla medlemmar:
+            med brev, eller med e-post till dem som aktivt har godkänt e-post (§ 17). Medlemmarna väljer det på Mina sidor.
+            Ordinarie stämma hålls före juni månads utgång, och ärenden från medlemmar ska ha kommit in senast 1 april (§ 18).
+        </MudAlert>
+        <MudText Typo="Typo.body1" Class="mb-3">
+            @recipients.Count medlemmar: <b>@byEmail.Count</b> med e-post och <b>@byLetter.Count</b> med brev.
+        </MudText>
+        <MudGrid>
+            <MudItem xs="12" md="5">
+                <MudText Typo="Typo.h6">Med e-post (@byEmail.Count)</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">Kopiera adresserna och klistra in dem som dold kopia (Bcc) i ett e-postmeddelande.</MudText>
+                <MudTextField T="string" Value="@string.Join("; ", byEmail.Select(r => r.Email))" ReadOnly="true" Lines="6" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" md="7">
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.h6">Med brev (@byLetter.Count)</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Print"
+                               Href="styrelsen/kallelse-adresser" Target="_blank">Adresslista för utskrift</MudButton>
+                </MudStack>
+                <div style="max-height:420px; overflow:auto">
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Namn</th><th>Adress</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in byLetter)
+                            {
+                                <tr>
+                                    <td>@r.Name (@r.MemberCode)</td>
+                                    <td>
+                                        @string.Join(", ", new[] { r.CareOf is null ? null : "c/o " + r.CareOf, r.StreetAddress, r.PostalAddress }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                                        @if (string.IsNullOrWhiteSpace(r.StreetAddress) || string.IsNullOrWhiteSpace(r.PostalAddress))
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Adress saknas</MudChip>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Styrelsen">
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Styrelsen har minst tre och högst nio ledamöter och högst fem suppleanter, valda på två år (§ 9). Vilka som sitter i
+            styrelsen ändras av en administratör på medlemssidan.
+        </MudText>
+        <MudSimpleTable Dense="true">
+            <thead><tr><th>Namn</th><th>E-post</th><th>Telefon</th></tr></thead>
+            <tbody>
+                @foreach (var b in board)
+                {
+                    <tr><td>@b.Name</td><td>@b.Email</td><td>@b.Phone</td></tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private int tab;
+    private bool busy;
+    private List<BoardApprovalRow> approvals = [];
+    private List<ConfirmationTodo> confirmations = [];
+    private List<NoticeRecipient> recipients = [];
+    private List<NoticeRecipient> byEmail = [];
+    private List<NoticeRecipient> byLetter = [];
+    private List<(string Name, string? Email, string? Phone)> board = [];
+    private readonly Dictionary<int, string> reasons = [];
+    private ShareActor actor = new(null, false);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        var isAdmin = Roles.IsAdministrator(user.IsInRole);
+        var name = user.Identity?.Name;
+        if (int.TryParse(user.FindFirst(AppClaimTypes.MemberId)?.Value, out var memberId))
+        {
+            await using var own = await Factory.CreateAsync(DataScope.ForMember(memberId));
+            var m = await own.Members.AsNoTracking().Where(x => x.Id == memberId)
+                .Select(x => new { x.FirstName, x.LastName, x.IsBoardMember }).SingleOrDefaultAsync();
+            if (m is { IsBoardMember: true }) name = $"{m.FirstName} {m.LastName} (styrelsen)".Trim();
+        }
+        actor = new ShareActor(name, isAdmin);
+        Signal.Changed += OnSignal;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        approvals = await Market.BoardPendingAsync();
+        await using var db = await Factory.CreateAsync(DataScope.Staff);
+        confirmations = await TransferConfirmations.PendingAsync(db);
+        recipients = await MeetingNotice.RecipientsAsync(db);
+        byEmail = recipients.Where(r => r.ByEmail).ToList();
+        byLetter = recipients.Where(r => !r.ByEmail).ToList();
+        board = (await db.Members.AsNoTracking().Where(m => m.IsBoardMember && m.Status == MemberStatus.Active)
+                .OrderBy(m => m.LastName).ThenBy(m => m.FirstName)
+                .Select(m => new { m.FirstName, m.LastName, m.Email, Phone = m.MobilePhone ?? m.Phone }).ToListAsync())
+            .Select(m => ($"{m.FirstName} {m.LastName}".Trim(), m.Email, m.Phone)).ToList();
+    }
+
+    private void OnSignal() => _ = InvokeAsync(async () =>
+    {
+        if (busy) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Signal.Changed -= OnSignal;
+
+    private async Task Approve(BoardApprovalRow a)
+    {
+        if (!await Dialogs.ConfirmAsync("Godkänn överlåtelsen",
+                $"Styrelsen godkänner att {a.Share.Label} (andel {a.Share.SearchCode}) överlåts från {a.SellerName} till {a.BuyerName}"
+                + (a.BuyerOwnsShares ? "." : $", och att {a.BuyerName} antas som medlem i föreningen.")
+                + " Båda parter får besked om att köparen kan betala. Andelen flyttas när båda har bekräftat att affären är klar.",
+                "Godkänn",
+                warning: a.UnpaidFees.Count > 0 ? "Det finns obetalda årsavgifter på andelen som köparen blir ansvarig för tillsammans med säljaren." : null)) return;
+        await Run(() => Market.BoardApproveAsync(a.InterestId, actor), "Överlåtelsen är godkänd.");
+    }
+
+    private async Task Decline(BoardApprovalRow a)
+    {
+        var reason = reasons.GetValueOrDefault(a.InterestId);
+        if (!await Dialogs.ConfirmAsync("Godkänn inte överlåtelsen",
+                $"Styrelsen godkänner inte att {a.Share.Label} överlåts till {a.BuyerName}. Säljaren och köparen får besked med motiveringen: \"{reason}\". "
+                + "Andelen läggs ut på marknadsplatsen igen.",
+                "Godkänn inte", destructive: true,
+                warning: "Make/maka, sambo, föräldrar, barn och syskon till säljaren får aldrig nekas (§ 24). Kontrollera att det inte gäller här.")) return;
+        if (await Run(() => Market.BoardDeclineAsync(a.InterestId, reason, actor), "Överlåtelsen är inte godkänd. Parterna får besked."))
+            reasons.Remove(a.InterestId);
+    }
+
+    private async Task<bool> Run(Func<Task<MarketResult>> action, string success)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            if (!result.Succeeded)
+            {
+                foreach (var e in result.Errors) Snackbar.Add(e, Severity.Error);
+                return false;
+            }
+            Logger.LogInformation("Audit: {User} board decision {Kind} on listing {Listing}", actor.Name, result.Event?.Kind, result.Event?.ListingId);
+            Snackbar.Add(success, Severity.Success);
+            await Notifier.NotifyAsync(result.Event);
+            await LoadAsync();
+            return true;
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SendEmail(ConfirmationTodo c)
+    {
+        busy = true;
+        try
+        {
+            var sent = await Confirmations.SendAsync([c.TransferId]);
+            Snackbar.Add(sent > 0 ? "Bekräftelsen är skickad med e-post." : "E-posten gick inte iväg. Skriv ut brevet i stället.",
+                sent > 0 ? Severity.Success : Severity.Warning);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task MarkLetter(ConfirmationTodo c)
+    {
+        if (!await Dialogs.ConfirmAsync("Skickat med post",
+                $"Du noterar att bekräftelsen av överlåtelsen av andel {c.SearchCode} är skickad med brev till {c.Name}.", "Skickat")) return;
+        busy = true;
+        try
+        {
+            await using var db = await Factory.CreateAsync(DataScope.Staff);
+            db.Actor = actor.Name;
+            await TransferConfirmations.MarkSentAsync(db, c.TransferId, c.ToSeller, TransferConfirmations.ByLetter);
+            Snackbar.Add("Noterat.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+}

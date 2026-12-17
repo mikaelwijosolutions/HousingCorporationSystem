@@ -26,6 +26,22 @@ public class OwnershipTransfer
     public decimal? Price { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>When the board approved the transfer (stadgar § 27). Null for transfers recorded before this was kept.</summary>
+    public DateOnly? BoardApprovedOn { get; set; }
+    /// <summary>Who approved, e.g. the board member's login or "Styrelsebeslut" typed by an administrator.</summary>
+    public string? BoardApprovedBy { get; set; }
+
+    /// <summary>
+    /// Set on transfers recorded from now on: the association must confirm to both seller and buyer that the register
+    /// is updated (stadgar § 26). Older rows have false and never show up as waiting.
+    /// </summary>
+    public bool ConfirmationRequired { get; set; }
+    public DateTime? FromConfirmedAtUtc { get; set; }
+    /// <summary>"E-post" or "Brev".</summary>
+    public string? FromConfirmedVia { get; set; }
+    public DateTime? ToConfirmedAtUtc { get; set; }
+    public string? ToConfirmedVia { get; set; }
+
     public DateTime RecordedAtUtc { get; set; }
     public string? RecordedBy { get; set; }
 }

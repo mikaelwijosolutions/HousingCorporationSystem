@@ -13,10 +13,21 @@ public sealed record MarketResult(IReadOnlyList<string> Errors, MarketEvent? Eve
     public static readonly MarketResult Ok = new([]);
 }
 
-public enum MarketEventKind { InterestRegistered, InterestAccepted, InterestDeclined, InterestWithdrawn, DealCancelled, Confirmed, Completed, ListingWithdrawn }
+public enum MarketEventKind { InterestRegistered, InterestAccepted, InterestDeclined, InterestWithdrawn, DealCancelled, Confirmed, Completed, ListingWithdrawn, BoardApproved, BoardDeclined }
 
-/// <summary>Something the other party may want to be told about (by e-mail): who to tell and about which listing.</summary>
-public sealed record MarketEvent(MarketEventKind Kind, int ListingId, IReadOnlyList<int> NotifyMemberIds);
+/// <summary>
+/// Something the other party may want to be told about (by e-mail): who to tell and about which listing.
+/// <paramref name="TransferIds"/> are the register rows written when a deal completed, which the association confirms
+/// to both parties (stadgar § 26). <paramref name="Reason"/> is the board's reason when it declined.
+/// </summary>
+public sealed record MarketEvent(MarketEventKind Kind, int ListingId, IReadOnlyList<int> NotifyMemberIds,
+    IReadOnlyList<int>? TransferIds = null, string? Reason = null);
+
+/// <summary>A deal that waits for the board to approve the transfer and the buyer (stadgar § 5, § 24, § 27).</summary>
+public sealed record BoardApprovalRow(int InterestId, int ListingId, ListingKind Kind, MarketShare Share, MarketShare? OfferedShare,
+    int SellerMemberId, string SellerName, string SellerCode, int BuyerMemberId, string BuyerName, string BuyerCode,
+    bool BuyerOwnsShares, bool BuyerIsFormer, bool BuyerIsTemporary, string? Price, DateTime AcceptedAtUtc,
+    IReadOnlyList<UnpaidFee> UnpaidFees);
 
 /// <summary>A share as members see it in the marketplace.</summary>
 public sealed record MarketShare(int ShareId, string SearchCode, int House, IReadOnlyList<int> Weeks, decimal SharePercent, int WeekCount)
@@ -30,11 +41,11 @@ public sealed record MarketContact(string Name, string? Email, string? Phone);
 
 public sealed record MarketInterestView(int Id, int MemberId, string MemberName, MarketShare? OfferedShare, string? PriceText,
     string? Message, string? AgreedPriceText, InterestStatus Status, DateTime CreatedAtUtc,
-    bool BuyerConfirmed, bool SellerConfirmed, MarketContact? Contact);
+    bool BuyerConfirmed, bool SellerConfirmed, MarketContact? Contact, bool BoardApproved = false, string? BoardDeclineReason = null);
 
 public sealed record MarketListingView(int Id, ListingKind Kind, MarketShare Share, string? PriceText, string? Description,
     ListingStatus Status, DateTime CreatedAtUtc, bool IsMine, MarketInterestView? MyInterest,
-    IReadOnlyList<MarketInterestView> Interests, MarketContact? SellerContact);
+    IReadOnlyList<MarketInterestView> Interests, MarketContact? SellerContact, bool HasUnpaidFees = false);
 
 /// <summary>
 /// The marketplace where members put their share up for sale or swap, register interest in others' shares, and
@@ -259,12 +270,98 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         i.AgreedPriceText = i.PriceText ?? i.Listing.PriceText;
         i.BuyerConfirmedAtUtc = null;
         i.SellerConfirmedAtUtc = null;
+        i.BoardApprovedAtUtc = null;
+        i.BoardDecidedBy = null;
+        i.BoardDeclineReason = null;
         i.Listing.Status = ListingStatus.Reserved;
         await ShareLog.AddAsync(db, actor, i.Listing.ShareId, "interest.accepted",
             $"Accepterade intresse från {await NameAsync(db, i.MemberId, ct)}, pris: {i.AgreedPriceText ?? "ej angivet"}", memberId, i.ListingId, i.Id, ct);
         await db.SaveChangesAsync(ct);
         return new([], new(MarketEventKind.InterestAccepted, i.ListingId, [i.MemberId]));
     }
+
+    /// <summary>How many accepted deals wait for the board's approval (for the menu badge).</summary>
+    public static Task<int> CountBoardPendingAsync(AppDbContext db, CancellationToken ct = default) =>
+        db.ShareInterests.CountAsync(i => i.Status == InterestStatus.Accepted && i.BoardApprovedAtUtc == null, ct);
+
+    /// <summary>
+    /// Accepted deals that wait for the board: who sells, who buys, whether the buyer is a member already and
+    /// any unpaid fees the buyer would take over. Only for the board and administrators; the caller checks that.
+    /// </summary>
+    public async Task<List<BoardApprovalRow>> BoardPendingAsync(CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var interests = await db.ShareInterests.AsNoTracking().Include(i => i.Listing)
+            .Where(i => i.Status == InterestStatus.Accepted && i.BoardApprovedAtUtc == null)
+            .OrderBy(i => i.AcceptedAtUtc).ToListAsync(ct);
+        if (interests.Count == 0) return [];
+        var shares = (await SharesAsync(db, interests.Select(i => i.Listing!.ShareId)
+            .Concat(interests.Where(i => i.OfferedShareId != null).Select(i => i.OfferedShareId!.Value)), ct)).ToDictionary(s => s.ShareId);
+        var memberIds = interests.SelectMany(i => new[] { i.MemberId, i.Listing!.SellerMemberId }).Distinct().ToList();
+        var members = await db.Members.AsNoTracking().Where(m => memberIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.FirstName, m.LastName, m.MemberCode, m.Status, m.IsTemporary,
+                Owns = m.Ownerships.Any(o => o.ShareId != null && o.Category != OwnerCategory.Excluded) })
+            .ToDictionaryAsync(m => m.Id, ct);
+        var rows = new List<BoardApprovalRow>();
+        foreach (var i in interests)
+        {
+            var l = i.Listing!;
+            if (!shares.TryGetValue(l.ShareId, out var share)) continue;
+            var seller = members.GetValueOrDefault(l.SellerMemberId);
+            var buyer = members.GetValueOrDefault(i.MemberId);
+            rows.Add(new BoardApprovalRow(i.Id, l.Id, l.Kind, share,
+                i.OfferedShareId is int o && shares.TryGetValue(o, out var os) ? os : null,
+                l.SellerMemberId, seller is null ? "" : $"{seller.FirstName} {seller.LastName}".Trim(), seller?.MemberCode ?? "",
+                i.MemberId, buyer is null ? "" : $"{buyer.FirstName} {buyer.LastName}".Trim(), buyer?.MemberCode ?? "",
+                buyer?.Owns ?? false, buyer?.Status == MemberStatus.Former, buyer?.IsTemporary ?? false,
+                i.AgreedPriceText, i.AcceptedAtUtc ?? i.CreatedAtUtc,
+                await ShareTransfers.UnpaidFeesAsync(db, l.ShareId, ct)));
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// The board approves the transfer and the buyer as member (stadgar § 5, § 27). The parties are told that they can
+    /// pay and confirm; the share moves when both have confirmed.
+    /// </summary>
+    public async Task<MarketResult> BoardApproveAsync(int interestId, ShareActor actor, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.Status != InterestStatus.Accepted) return MarketResult.Fail("Affären är inte längre aktuell.");
+        if (i.BoardApprovedAtUtc is not null) return MarketResult.Fail("Överlåtelsen är redan godkänd.");
+        i.BoardApprovedAtUtc = DateTime.UtcNow;
+        i.BoardDecidedBy = Truncate(actor.Name, 256);
+        await ShareLog.AddAsync(db, actor, i.Listing!.ShareId, "board.approved",
+            $"Styrelsen godkände överlåtelsen till {await NameAsync(db, i.MemberId, ct)} och hen som medlem", i.MemberId, i.ListingId, i.Id, ct);
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.BoardApproved, i.ListingId, [i.MemberId, i.Listing.SellerMemberId]));
+    }
+
+    /// <summary>
+    /// The board does not approve the transfer. A reason is required (the buyer may not be refused without one, and
+    /// never if they are the seller's spouse, sambo, parent, child or sibling, § 24). The listing opens again.
+    /// </summary>
+    public async Task<MarketResult> BoardDeclineAsync(int interestId, string? reason, ShareActor actor, CancellationToken ct = default)
+    {
+        reason = Clean(reason);
+        if (reason is null) return MarketResult.Fail("Skriv varför styrelsen inte godkänner överlåtelsen. Parterna får se motiveringen.");
+        if (reason.Length > 500) return MarketResult.Fail("Motiveringen får vara högst 500 tecken.");
+        await using var db = await OpenAsync(ct);
+        var i = await db.ShareInterests.Include(x => x.Listing).SingleOrDefaultAsync(x => x.Id == interestId, ct);
+        if (i is null || i.Status != InterestStatus.Accepted) return MarketResult.Fail("Affären är inte längre aktuell.");
+        if (i.BoardApprovedAtUtc is not null) return MarketResult.Fail("Överlåtelsen är redan godkänd.");
+        Close(i, InterestStatus.BoardDeclined);
+        i.BoardDecidedBy = Truncate(actor.Name, 256);
+        i.BoardDeclineReason = reason;
+        i.Listing!.Status = ListingStatus.Open;
+        await ShareLog.AddAsync(db, actor, i.Listing.ShareId, "board.declined",
+            $"Styrelsen godkände inte överlåtelsen till {await NameAsync(db, i.MemberId, ct)}: {reason}", i.MemberId, i.ListingId, i.Id, ct);
+        await db.SaveChangesAsync(ct);
+        return new([], new(MarketEventKind.BoardDeclined, i.ListingId, [i.MemberId, i.Listing.SellerMemberId], Reason: reason));
+    }
+
+    private static string? Truncate(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 
     /// <summary>The owner cancels an accepted deal before it is completed; the listing opens again.</summary>
     public async Task<MarketResult> CancelDealAsync(int memberId, int interestId, ShareActor? actor = null, CancellationToken ct = default)
@@ -292,6 +389,8 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
             .SingleOrDefaultAsync(x => x.Id == interestId, ct);
         if (i is null || (i.MemberId != memberId && i.Listing!.SellerMemberId != memberId)) return MarketResult.Fail("Affären finns inte.");
         if (i.Status != InterestStatus.Accepted) return MarketResult.Fail("Affären är inte accepterad av ägaren.");
+        if (i.BoardApprovedAtUtc is null)
+            return MarketResult.Fail("Styrelsen har inte godkänt överlåtelsen än. Vänta med betalningen tills den är godkänd.");
         var listing = i.Listing!;
         var now = DateTime.UtcNow;
         if (i.MemberId == memberId) i.BuyerConfirmedAtUtc ??= now;
@@ -309,15 +408,18 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var main = await TransferWholeShareAsync(db, listing.ShareId, listing.SellerMemberId, i.MemberId, today, i.AgreedPriceText,
+        var board = (DateOnly.FromDateTime(i.BoardApprovedAtUtc.Value.ToLocalTime()), i.BoardDecidedBy);
+        var main = await TransferWholeShareAsync(db, listing.ShareId, listing.SellerMemberId, i.MemberId, today, i.AgreedPriceText, board,
             listing.Kind == ListingKind.Swap && i.OfferedShareId is int o1 ? $"Byte mot andel {await CodeAsync(db, o1, ct)} via marknadsplatsen" : "Köpt via marknadsplatsen",
             markFormer: listing.Kind == ListingKind.Sale, ct);
         if (!main.Succeeded) return new(main.Errors);
+        var transferIds = main.Transfers.ToList();
         if (listing.Kind == ListingKind.Swap && i.OfferedShareId is int offered)
         {
-            var back = await TransferWholeShareAsync(db, offered, i.MemberId, listing.SellerMemberId, today, i.AgreedPriceText,
+            var back = await TransferWholeShareAsync(db, offered, i.MemberId, listing.SellerMemberId, today, i.AgreedPriceText, board,
                 $"Byte mot andel {await CodeAsync(db, listing.ShareId, ct)} via marknadsplatsen", markFormer: false, ct);
             if (!back.Succeeded) return new(back.Errors);
+            transferIds.AddRange(back.Transfers);
         }
 
         i.Status = InterestStatus.Completed;
@@ -348,11 +450,11 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
             i.MemberId, listing.Id, i.Id, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return new([], new(MarketEventKind.Completed, listing.Id, notify.Distinct().ToList()));
+        return new([], new(MarketEventKind.Completed, listing.Id, notify.Distinct().ToList(), transferIds));
     }
 
     private async Task<ShareTransferResult> TransferWholeShareAsync(AppDbContext db, int shareId, int sellerId, int buyerId, DateOnly date,
-        string? price, string note, bool markFormer, CancellationToken ct)
+        string? price, (DateOnly On, string? By) board, string note, bool markFormer, CancellationToken ct)
     {
         if (!await IsMainOwnerAsync(db, sellerId, shareId, ct))
             return ShareTransferResult.Fail("Säljaren är inte längre huvudägare till andelen. Kontakta föreningen.");
@@ -370,6 +472,8 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
             Note = note.Length > 200 ? note[..200] : note,
             BuyerCategory = OwnerCategory.Invoiced,
             MarkFormerWhenNoShares = markFormer,
+            BoardApprovedOn = board.On,
+            BoardApprovedBy = board.By,
         }, RecordedBy, ShareActor.System, ct);
     }
 
@@ -426,7 +530,13 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
         MarketInterestView View(ShareInterest i, bool showContact) => new(i.Id, i.MemberId, Name(i.MemberId),
             i.OfferedShareId is int o && shares.TryGetValue(o, out var os) ? os : null, i.PriceText, i.Message, i.AgreedPriceText, i.Status,
             i.CreatedAtUtc, i.BuyerConfirmedAtUtc != null, i.SellerConfirmedAtUtc != null,
-            showContact && i.Status is InterestStatus.Accepted or InterestStatus.Completed ? Contact(i.MemberId) : null);
+            showContact && i.Status is InterestStatus.Accepted or InterestStatus.Completed ? Contact(i.MemberId) : null,
+            i.BoardApprovedAtUtc != null, i.BoardDeclineReason);
+
+        // Only the parties of an ongoing deal are told that the share has unpaid fees (stadgar § 25).
+        var dealShares = listings.Where(l => l.Status == ListingStatus.Reserved).Select(l => l.ShareId).ToList();
+        var unpaid = (await db.Invoices.AsNoTracking().Where(x => x.PaidOn == null && x.Ownership!.ShareId != null && dealShares.Contains(x.Ownership.ShareId!.Value))
+            .Select(x => x.Ownership!.ShareId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
 
         var result = new List<MarketListingView>();
         foreach (var l in listings)
@@ -440,7 +550,8 @@ public class ShareMarket(ScopedDbContextFactory factory, IFieldProtector protect
                 // Only the owner sees who else is interested.
                 mine ? l.Interests.OrderBy(i => i.Status == InterestStatus.Accepted ? 0 : i.Status == InterestStatus.Pending ? 1 : 2)
                            .ThenBy(i => i.CreatedAtUtc).Select(i => View(i, true)).ToList() : [],
-                dealWithMe ? Contact(l.SellerMemberId) : null));
+                dealWithMe ? Contact(l.SellerMemberId) : null,
+                (mine || my?.Status == InterestStatus.Accepted) && unpaid.Contains(l.ShareId)));
         }
         return result;
     }

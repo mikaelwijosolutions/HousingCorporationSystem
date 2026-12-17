@@ -48,6 +48,8 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
     public async Task SendAsync(string to, string subject, string bodyHtml)
     {
         var s = await settings.GetAsync();
+        // Every subject carries the association's name (Mikael 2026-12-17: "Brf Fjällsätern", never the system's name).
+        subject = EmailLayout.Subject(s, subject);
         // Test environments: "[TEST]" in the subject and a red banner, so a staging mail is never taken for a real one.
         if (!env.IsProduction())
         {
@@ -55,7 +57,8 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
             bodyHtml = MailEnvironment.TestBanner(env.EnvironmentName) + bodyHtml;
         }
         // Links always use this environment's public address, whichever of its host names the sender used.
-        bodyHtml = MailEnvironment.RewriteLinks(bodyHtml, config["App:PublicHost"], MailEnvironment.SplitHosts(config["AllowedHosts"]));
+        // The address is set in Systeminställningar ("Adress i länkar"), else App:PublicHost; it may differ from where the site is hosted.
+        bodyHtml = MailEnvironment.RewriteLinks(bodyHtml, PublicLinks.Host(s, config), MailEnvironment.SplitHosts(config["AllowedHosts"]));
         var mail = EmailLayout.Build(s, subject, bodyHtml, await LogoAsync(s));
         var fromName = string.IsNullOrWhiteSpace(s.AssociationName) ? options.FromName : s.AssociationName;
         if (UseGraph)
@@ -125,7 +128,7 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
         var s = await settings.GetAsync();
         var enc = HtmlEncoder.Default;
         var perms = string.Join(", ", permissions);
-        await SendAsync(email, $"Inbjudan till {s.ShortName}",
+        await SendAsync(email, $"Inbjudan till {s.AssociationName}",
             $"""
             <p>Hej!</p>
             <p>Du har fått ett konto i {enc.Encode(s.AssociationName)}s medlemssystem.</p>
@@ -143,7 +146,7 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
     {
         var s = await settings.GetAsync();
         var enc = HtmlEncoder.Default;
-        await SendAsync(email, $"Du är inte längre delägare – {s.ShortName}",
+        await SendAsync(email, $"Du är inte längre delägare – {s.AssociationName}",
             $"""
             <p>Hej {enc.Encode(name)}!</p>
             <p>Du är inte längre registrerad som delägare på {enc.Encode(shareText)} i {enc.Encode(s.AssociationName)}.
@@ -158,7 +161,7 @@ public class SmtpEmailSender(SmtpOptions options, GraphMailClient graph, SystemS
     {
         var s = await settings.GetAsync();
         var enc = HtmlEncoder.Default;
-        await SendAsync(email, $"Din inloggning är bortkopplad – {s.ShortName}",
+        await SendAsync(email, $"Din inloggning är bortkopplad – {s.AssociationName}",
             $"""
             <p>Hej!</p>
             <p>Din inloggning ({enc.Encode(email)}) i {enc.Encode(s.AssociationName)}s medlemssystem är inte längre kopplad till

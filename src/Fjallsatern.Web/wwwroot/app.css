@@ -565,3 +565,11 @@ img.fs-logo {
 
 /* Date fields: the field is narrow, but the calendar popup keeps its natural width. */
 .fs-date { width: 11rem; }
+
+/* Printing a list (e.g. Städning): only the page content. */
+.fs-printonly { display: none !important; }
+@media print {
+    .mud-appbar, .mud-drawer, .fs-noprint, footer { display: none !important; }
+    .mud-main-content { padding: 0 !important; margin: 0 !important; }
+    .fs-printonly { display: block !important; }
+}
