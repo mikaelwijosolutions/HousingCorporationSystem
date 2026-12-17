@@ -14,6 +14,30 @@ public sealed record SettingsValues
     /// <summary>One carton of firewood (kr).</summary>
     public int FirewoodCartonPrice { get; init; } = 120;
 
+    /// <summary>Final cleaning at check-out, ordered on the arrival form (kr). 0 = no price shown.</summary>
+    public int CleaningPrice { get; init; }
+
+    /// <summary>Cleaning must be ordered this many whole days before departure (Saturday), i.e. by the day before them…</summary>
+    public int CleaningDeadlineDaysBefore { get; init; } = 2;
+
+    /// <summary>…at the latest at this time (Swedish time). Default: Wednesday 23:59 for a Saturday departure.</summary>
+    public TimeOnly CleaningDeadlineTime { get; init; } = new(23, 59);
+
+    /// <summary>Whether guests who registered arrival but haven't ordered cleaning get a reminder by e-mail.</summary>
+    public bool CleaningReminderEnabled { get; init; } = true;
+
+    /// <summary>The reminder goes out this many days before the deadline day (never before arrival)…</summary>
+    public int CleaningReminderDaysBefore { get; init; } = 1;
+
+    /// <summary>…at this time (Swedish time).</summary>
+    public TimeOnly CleaningReminderTime { get; init; } = new(10, 0);
+
+    /// <summary>
+    /// The address used in links in e-mail, e.g. app.fjallsatern.se, whatever address the site is actually hosted at.
+    /// Empty = App:PublicHost in the server's configuration.
+    /// </summary>
+    public string? LinkHost { get; init; }
+
     /// <summary>Where arrival notices (ankomstanmälningar) are e-mailed. Several separated by comma. Empty = no e-mail.</summary>
     public string? ArrivalEmail { get; init; }
 
@@ -86,6 +110,13 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
     private const string RentalEmailKey = "Rental.NotifyEmail";
     private const string RentalPriceKey = "Rental.WeekPrice";
     private const string RentalPaymentKey = "Rental.PaymentInfo";
+    private const string CleaningPriceKey = "Cleaning.Price";
+    private const string CleaningDeadlineDaysKey = "Cleaning.DeadlineDaysBefore";
+    private const string CleaningDeadlineTimeKey = "Cleaning.DeadlineTime";
+    private const string CleaningReminderKey = "Cleaning.ReminderEnabled";
+    private const string CleaningReminderDaysKey = "Cleaning.ReminderDaysBefore";
+    private const string CleaningReminderTimeKey = "Cleaning.ReminderTime";
+    private const string LinkHostKey = "Mail.LinkHost";
     private const string ContactEmailKey = "Association.ContactEmail";
     private const string NameKey = "Association.Name";
     private const string ShortNameKey = "Association.ShortName";
@@ -122,6 +153,13 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
             RentalEmail = rows.TryGetValue(RentalEmailKey, out var re) ? re : defaults.RentalEmail,
             RentalWeekPrice = Int(rows, RentalPriceKey) ?? defaults.RentalWeekPrice,
             RentalPaymentInfo = Text(rows, RentalPaymentKey, defaults.RentalPaymentInfo),
+            CleaningPrice = Int(rows, CleaningPriceKey) ?? defaults.CleaningPrice,
+            CleaningDeadlineDaysBefore = Int(rows, CleaningDeadlineDaysKey) ?? defaults.CleaningDeadlineDaysBefore,
+            CleaningDeadlineTime = Time(rows, CleaningDeadlineTimeKey) ?? defaults.CleaningDeadlineTime,
+            CleaningReminderEnabled = rows.GetValueOrDefault(CleaningReminderKey) is { } cr ? cr == "true" : defaults.CleaningReminderEnabled,
+            CleaningReminderDaysBefore = Int(rows, CleaningReminderDaysKey) ?? defaults.CleaningReminderDaysBefore,
+            CleaningReminderTime = Time(rows, CleaningReminderTimeKey) ?? defaults.CleaningReminderTime,
+            LinkHost = Text(rows, LinkHostKey, defaults.LinkHost),
             ContactEmail = rows.GetValueOrDefault(ContactEmailKey) is { Length: > 0 } ce ? ce : defaults.ContactEmail,
             AssociationName = rows.GetValueOrDefault(NameKey) is { Length: > 0 } name ? name : defaults.AssociationName,
             ShortName = rows.GetValueOrDefault(ShortNameKey) is { Length: > 0 } sn ? sn : defaults.ShortName,
@@ -156,6 +194,11 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         CheckEmails(errors, "Intresseanmälningar skickas till", v.RentalEmail);
         if (v.RentalWeekPrice is < 0 or > 1_000_000) errors.Add("Hyran per vecka ska vara mellan 0 och 1 000 000 kr.");
         if (v.RentalPaymentInfo?.Trim().Length > 1000) errors.Add("Betalningsuppgifterna får vara högst 1000 tecken.");
+        if (v.CleaningPrice is < 0 or > 100_000) errors.Add("Priset för städning ska vara mellan 0 och 100 000 kr.");
+        if (v.CleaningDeadlineDaysBefore is < 0 or > 5) errors.Add("Sista dag att beställa städning ska vara 0–5 hela dagar före avresa.");
+        if (v.CleaningReminderDaysBefore is < 0 or > 6) errors.Add("Påminnelsen om städning ska skickas 0–6 dagar före sista dagen.");
+        if (!string.IsNullOrWhiteSpace(v.LinkHost) && NormalizeHost(v.LinkHost) is null)
+            errors.Add("Adressen i länkar ska vara ett värdnamn, t.ex. app.fjallsatern.se.");
         if (string.IsNullOrWhiteSpace(v.ContactEmail)) errors.Add("Ange föreningens e-postadress.");
         else CheckEmails(errors, "Föreningens e-post", v.ContactEmail);
         if (string.IsNullOrWhiteSpace(v.AssociationName)) errors.Add("Ange föreningens namn.");
@@ -194,6 +237,13 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
         Set(RentalEmailKey, JoinEmails(v.RentalEmail));
         Set(RentalPriceKey, v.RentalWeekPrice.ToString(CultureInfo.InvariantCulture));
         Set(RentalPaymentKey, Clean(v.RentalPaymentInfo));
+        Set(CleaningPriceKey, v.CleaningPrice.ToString(CultureInfo.InvariantCulture));
+        Set(CleaningDeadlineDaysKey, v.CleaningDeadlineDaysBefore.ToString(CultureInfo.InvariantCulture));
+        Set(CleaningDeadlineTimeKey, v.CleaningDeadlineTime.ToString("HH:mm", CultureInfo.InvariantCulture));
+        Set(CleaningReminderKey, v.CleaningReminderEnabled ? "true" : "false");
+        Set(CleaningReminderDaysKey, v.CleaningReminderDaysBefore.ToString(CultureInfo.InvariantCulture));
+        Set(CleaningReminderTimeKey, v.CleaningReminderTime.ToString("HH:mm", CultureInfo.InvariantCulture));
+        Set(LinkHostKey, string.IsNullOrWhiteSpace(v.LinkHost) ? null : NormalizeHost(v.LinkHost));
         Set(ContactEmailKey, v.ContactEmail.Trim());
         Set(NameKey, v.AssociationName.Trim());
         Set(ShortNameKey, v.ShortName.Trim());
@@ -298,6 +348,23 @@ public class SystemSettings(IDbContextFactory<AppDbContext> factory, SettingsVal
             errors.Add($"{label}: {e} är inte en giltig e-postadress.");
         if (JoinEmails(value) is { Length: > 2000 }) errors.Add($"{label}: för lång.");
     }
+
+    /// <summary>
+    /// "https://app.fjallsatern.se/" or "app.fjallsatern.se" → "app.fjallsatern.se" (a port is kept). Null if it isn't a host name.
+    /// </summary>
+    public static string? NormalizeHost(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var v = value.Trim();
+        if (!v.Contains("://")) v = "https://" + v;
+        if (!Uri.TryCreate(v, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")
+            || uri.HostNameType != UriHostNameType.Dns || !uri.Host.Contains('.')
+            || uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.UserInfo.Length > 0) return null;
+        return uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}";
+    }
+
+    private static TimeOnly? Time(Dictionary<string, string?> rows, string key) =>
+        rows.TryGetValue(key, out var s) && TimeOnly.TryParseExact(s, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
 
     private static int? Int(Dictionary<string, string?> rows, string key) =>
         rows.TryGetValue(key, out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : null;

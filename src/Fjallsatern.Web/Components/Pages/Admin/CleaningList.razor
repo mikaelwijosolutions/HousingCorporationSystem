@@ -1,0 +1,180 @@
+@page "/admin/stadning"
+@attribute [Authorize(Policy = Policies.Admin)]
+@inject MemberData Data
+@inject SystemSettings Settings
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@inject ILogger<CleaningList> Logger
+
+<PageTitle>Städning</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Städning vid utcheckning</MudText>
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary" Style="max-width: 50rem">
+    Hus där gästerna har beställt städning på ankomstanmälan. Sista dag att beställa är
+    @(settings is null ? "" : CleaningRules.Format(CleaningRules.Deadline(settings, Ar, Vecka))).
+    Gäster som anmält ankomst utan att beställa städning får en påminnelse
+    @(settings is null ? "" : settings.CleaningReminderEnabled ? CleaningRules.Format(CleaningRules.ReminderAt(settings, Ar, Vecka)) : "(påminnelsen är avstängd)").
+    Tider ändras i <MudLink Href="admin/installningar" Typo="Typo.body2">Systeminställningar</MudLink>.
+</MudText>
+
+<MudPaper Class="pa-4 mb-4 fs-noprint">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="() => Move(-1)" aria-label="Föregående vecka" />
+        <MudText Typo="Typo.h6">Vecka @Vecka, @Ar</MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="() => Move(1)" aria-label="Nästa vecka" />
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@ArrivalText.WeekDates(Ar, Vecka)</MudText>
+        @if ((Ar, Vecka) != ArrivalService.WeekOf(ArrivalText.Today()))
+        {
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => Nav.NavigateTo("admin/stadning"))">Denna vecka</MudButton>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Skriv ut</MudButton>
+    </MudStack>
+</MudPaper>
+
+@if (rows is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    var ordered = rows.Where(r => r.Notice.CleaningOrdered).ToList();
+    var notOrdered = rows.Where(r => !r.Notice.CleaningOrdered).ToList();
+
+    <MudText Typo="Typo.h6" Class="mb-2">Beställd städning: @ordered.Count @(ordered.Count == 1 ? "hus" : "hus")</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2 fs-printonly">Vecka @Vecka, @Ar · utcheckning @ArrivalService.DatesOf(Ar, Vecka).End.ToString("yyyy-MM-dd")</MudText>
+    @if (ordered.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-6">Inget hus har beställt städning vecka @Vecka.</MudAlert>
+    }
+    else
+    {
+        <MudTable T="CleaningRow" Items="ordered" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
+            <HeaderContent>
+                <MudTh>Stuga</MudTh>
+                <MudTh>Gäst</MudTh>
+                <MudTh>Telefon</MudTh>
+                <MudTh>Antal</MudTh>
+                <MudTh>Beställd</MudTh>
+                <MudTh Class="fs-noprint"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Stuga"><b>@context.House</b></MudTd>
+                <MudTd DataLabel="Gäst">@context.Notice.GuestName</MudTd>
+                <MudTd DataLabel="Telefon">@context.Notice.ContactPhone</MudTd>
+                <MudTd DataLabel="Antal">@context.Notice.Guests</MudTd>
+                <MudTd DataLabel="Beställd">@(context.Notice.CleaningChangedAtUtc is { } at ? ArrivalText.Stockholm(at) : "")</MudTd>
+                <MudTd Class="fs-noprint">
+                    @if (canEdit)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="saving"
+                                   OnClick="() => SetAsync(context, false)">Avbeställ</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+
+    <div class="fs-noprint">
+        <MudText Typo="Typo.h6" Class="mb-2">Anmält ankomst, ingen städning beställd: @notOrdered.Count</MudText>
+        @if (notOrdered.Count > 0)
+        {
+            <MudTable T="CleaningRow" Items="notOrdered" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Stuga</MudTh>
+                    <MudTh>Gäst</MudTh>
+                    <MudTh>Telefon</MudTh>
+                    <MudTh>Påminnelse</MudTh>
+                    <MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Stuga">@context.House</MudTd>
+                    <MudTd DataLabel="Gäst">@context.Notice.GuestName</MudTd>
+                    <MudTd DataLabel="Telefon">@context.Notice.ContactPhone</MudTd>
+                    <MudTd DataLabel="Påminnelse">
+                        @(context.Notice.CleaningReminderSentAtUtc is { } sent ? "Skickad " + ArrivalText.Stockholm(sent) : "Ej skickad")
+                    </MudTd>
+                    <MudTd>
+                        @if (canEdit)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="saving"
+                                       OnClick="() => SetAsync(context, true)">Beställ städning</MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "ar")] public int? ArParam { get; set; }
+    [SupplyParameterFromQuery(Name = "vecka")] public int? VeckaParam { get; set; }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private int Ar;
+    private int Vecka;
+    private List<CleaningRow>? rows;
+    private SettingsValues? settings;
+    private bool canEdit;
+    private bool saving;
+    private string userName = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        canEdit = Roles.IsAdministrator(user.IsInRole);
+        userName = user.Identity?.Name ?? "Personal";
+        settings = await Settings.GetAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var (y, w) = ArrivalService.WeekOf(ArrivalText.Today());
+        Ar = ArParam is >= 2000 and <= 2100 ? ArParam.Value : y;
+        Vecka = VeckaParam is >= 1 && VeckaParam <= ArrivalService.WeeksIn(Ar) ? VeckaParam.Value : (ArParam is null ? w : 1);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        rows = null;
+        await using var db = await Data.OpenAsync();
+        rows = await CleaningService.GetWeekAsync(db, Ar, Vecka);
+    }
+
+    private void Move(int delta)
+    {
+        var (start, _) = ArrivalService.DatesOf(Ar, Vecka);
+        var (y, w) = ArrivalService.WeekOf(start.AddDays(7 * delta));
+        Nav.NavigateTo($"admin/stadning?ar={y}&vecka={w}");
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+
+    private async Task SetAsync(CleaningRow row, bool ordered)
+    {
+        if (!canEdit) return;
+        if (!await Dialogs.ConfirmAsync(ordered ? "Beställ städning" : "Avbeställ städning",
+                ordered ? $"Städning beställs för stuga {row.House} vecka {row.WeekNumber}, {Ar}. Gästen får inget mejl om det."
+                        : $"Städningen för stuga {row.House} vecka {row.WeekNumber}, {Ar} avbeställs. Gästen får inget mejl om det.",
+                ordered ? "Beställ" : "Avbeställ", destructive: !ordered)) return;
+        saving = true;
+        try
+        {
+            await using var db = await Data.OpenAsync();
+            await CleaningService.SetAsync(db, row.Notice.Id, ordered);
+            Logger.LogInformation("Audit: {User} {Action} cleaning for house {House} week {Week} {Year}",
+                userName, ordered ? "ordered" : "cancelled", row.House, row.WeekNumber, Ar);
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { saving = false; }
+    }
+}

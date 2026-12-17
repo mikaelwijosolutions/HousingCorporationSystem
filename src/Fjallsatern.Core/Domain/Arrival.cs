@@ -47,6 +47,13 @@ public class ArrivalNotice
     /// <summary>Firewood cartons ordered, collected at the service house at check-in.</summary>
     public int FirewoodCartons { get; set; }
 
+    /// <summary>Final cleaning by the association at check-out, ordered with the arrival notice (or later during the stay).</summary>
+    public bool CleaningOrdered { get; set; }
+    /// <summary>When the cleaning was last ordered or cancelled.</summary>
+    public DateTime? CleaningChangedAtUtc { get; set; }
+    /// <summary>When the "order cleaning before …" reminder was e-mailed. Sent at most once per stay.</summary>
+    public DateTime? CleaningReminderSentAtUtc { get; set; }
+
     public DateTime UpdatedAtUtc { get; set; }
 
     /// <summary>Display name of whoever answered: the member, or staff who took the call.</summary>

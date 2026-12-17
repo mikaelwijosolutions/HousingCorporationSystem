@@ -228,6 +228,15 @@ namespace Fjallsatern.Core.Data.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("varchar(40)");
 
+                    b.Property<DateTime?>("CleaningChangedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("CleaningOrdered")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("CleaningReminderSentAtUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("ContactEmail")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");

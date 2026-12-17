@@ -200,6 +200,10 @@ staging: `app.staging.fjallsatern.se` and `hcs.staging.wijosolutions.se`.
    (staging: `app.staging.fjallsatern.se;hcs.staging.wijosolutions.se`). With `PublicHost` set, the old name
    redirects to the new one, so e-mail links, logins and callbacks all use one address. Leave `PublicHost` empty
    until the new name works with HTTPS, otherwise the site redirects to an address that doesn't answer yet.
+
+   Links in e-mail only: **Systeminställningar > E-post > Adress i länkar i e-post** (e.g. `app.staging.fjallsatern.se`)
+   wins over `App:PublicHost` for links in mail, without redirecting the site. It is stored in each environment's own
+   database, so staging and production keep their own value. Every name the site answers on must be in `AllowedHosts`.
 5. **Callbacks** registered elsewhere must use the new name: Idura (BankID)
    `https://app.fjallsatern.se/signin-bankid`, Spiris `https://app.fjallsatern.se/integrations/spiris/callback`.
 

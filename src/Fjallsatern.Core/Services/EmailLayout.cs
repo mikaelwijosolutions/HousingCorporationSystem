@@ -71,6 +71,16 @@ public static partial class EmailLayout
             string.IsNullOrWhiteSpace(s.ContactEmail) ? null : s.ContactEmail.Trim());
     }
 
+    /// <summary>
+    /// The subject with the association's name in front ("Brf Fjällsätern: …"), unless it already names it.
+    /// </summary>
+    public static string Subject(SettingsValues s, string subject)
+    {
+        var name = s.AssociationName?.Trim();
+        if (string.IsNullOrEmpty(name) || subject.Contains(name, StringComparison.OrdinalIgnoreCase)) return subject;
+        return $"{name}: {subject}";
+    }
+
     /// <summary>A green button for the mail's main link. Also readable as a plain link in the text version.</summary>
     public static string Button(string url, string label)
     {

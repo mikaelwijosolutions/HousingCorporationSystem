@@ -44,6 +44,8 @@ builder.Services.AddSingleton(sp => new SystemSettings(sp.GetRequiredService<IDb
     config.GetSection("Stay").Get<SettingsValues>() ?? new SettingsValues()));
 builder.Services.AddSingleton<AdminInboxSignal>();
 builder.Services.AddScoped<ArrivalNotifier>();
+builder.Services.AddSingleton<CleaningReminderService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CleaningReminderService>());
 builder.Services.AddScoped<StaffUsers>();
 builder.Services.AddScoped<RentalWorkflow>();
 builder.Services.AddScoped<SpirisMembers>();
